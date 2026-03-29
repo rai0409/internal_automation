@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "internal-automation"
+version = "0.1.0"
+description = "Lightweight internal automation MVP for Japanese business email triage"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+authors = [
+  { name = "Internal Automation Team" }
+]
+dependencies = [
+  "anthropic>=0.34,<1.0",
+  "pydantic>=2.8,<3.0",
+  "pydantic-settings>=2.3,<3.0",
+  "python-dotenv>=1.0,<2.0",
+  "google-api-python-client>=2.150,<3.0",
+  "google-auth-httplib2>=0.2,<1.0",
+  "google-auth-oauthlib>=1.2,<2.0",
+  "crewai>=0.95,<1.0"
+]
+
+[project.scripts]
+internal-automation = "internal_automation.main:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/internal_automation"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+addopts = "-q"
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.2,<9.0"
+]
+
+[tool.uv]
+default-groups = ["dev"]

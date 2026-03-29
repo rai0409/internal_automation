@@ -1,0 +1,6 @@
+{
+  "meeting_title": "サンプル会議",
+  "participants": ["山田", "高橋"],
+  "transcript_text": "決定: メール一次対応を標準化する。",
+  "source": "sample"
+}

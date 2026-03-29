@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+*.pyc
+*.pyo
+*.pyd
+internal_automation.db
+*.db
+credentials/*.json
+!credentials/.gitkeep

@@ -1,0 +1,8 @@
+[
+  {
+    "meeting_title": "週次運用会議",
+    "participants": ["田中", "鈴木", "佐藤"],
+    "transcript_text": "決定: 4月から一次対応を交代制にする。未確定: SLA見直し。",
+    "source": "meeting_minutes"
+  }
+]

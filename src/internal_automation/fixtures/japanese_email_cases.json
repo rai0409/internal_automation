@@ -1,0 +1,22 @@
+[
+  {
+    "gmail_message_id": "msg-1",
+    "thread_id": "thread-1",
+    "subject": "4/2 ご予約日程の変更のお願い",
+    "from_address": "customer-a@example.com",
+    "to_address": "team@example.com",
+    "received_at": "2026-03-25T09:10:00+09:00",
+    "body_text": "お世話になっております。2026-04-02 の予約を 2026-04-03 に変更希望です。",
+    "expected_category": "booking_change_cancel"
+  },
+  {
+    "gmail_message_id": "msg-2",
+    "thread_id": "thread-2",
+    "subject": "新規相談",
+    "from_address": "lead-b@example.com",
+    "to_address": "team@example.com",
+    "received_at": "2026-03-25T10:10:00+09:00",
+    "body_text": "来週の打合せ日程をご相談したいです。",
+    "expected_category": "booking_new"
+  }
+]
