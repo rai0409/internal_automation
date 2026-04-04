@@ -1,43 +1,45 @@
 # internal_automation
 
-日本語業務向けの軽量社内自動化 MVP です。主経路は Gmail API / Google Calendar API の本番接続で、テスト時のみ fake client と fake executor を使います。
+Python workflow automation for Japanese business email triage, reply drafting, and calendar-aware internal operations.
 
-## 機能
+This project is built for teams that need to reduce manual work across inbox workflows, scheduling coordination, and lightweight internal support operations.
 
-- Gmail unread メールの取得
-- メール分類と日本語返信 draft 生成
-- 必要時の Calendar 空き予定参照
-- triage 結果 / meeting summary / daily digest の SQLite 保存
-- CLI 実行
+## What it does
 
-## 前提
+- Fetches unread Gmail messages
+- Classifies messages and drafts Japanese replies
+- Checks calendar availability when needed
+- Stores workflow results for later review
+- Runs from a simple CLI flow
 
-- Python 3.11
-- [uv](https://docs.astral.sh/uv/)
-- Google Cloud OAuth クライアント
+## Typical use cases
 
-## セットアップ
+- Email triage and draft support
+- Calendar-aware internal coordination
+- Lightweight internal operations tooling
+- AI-assisted inbox workflows
+- CLI-based workflow automation
+
+## Stack
+
+Python, Anthropic API, Gmail API, Google Calendar API, Pydantic, SQLite
+
+## Why this repo matters
+
+Operations teams often lose time to repetitive inbox work, manual coordination, and inconsistent follow-up. This repository shows how to turn those tasks into structured, reviewable workflows without building a heavy internal platform first.
+
+## Quick start
 
 ```bash
 cp .env.example .env
 uv sync
-```
-
-`credentials/client_secret.json` を配置し、必要に応じて `credentials/token.json` を初回認証で生成してください。
-
-## 実行例
-
-```bash
 uv run python -m internal_automation.main --flow email --max-messages 10 --dry-run
-uv run python -m internal_automation.main --flow email --max-messages 10
-uv run python -m internal_automation.main --flow meeting --input sample.json
-uv run python -m internal_automation.main --flow digest --date 2026-03-26
 ```
 
-## テスト
+## Notes
 
-```bash
-uv run pytest
-```
-
-テストは実 API を叩きません。fake Gmail/Calendar client + fake executor を使用します。
+This repository is a good fit for teams that need:
+- inbox automation
+- Gmail / Calendar workflow support
+- draft generation with human review
+- lightweight internal tooling
