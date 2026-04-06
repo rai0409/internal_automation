@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -47,21 +48,53 @@ class EmailTriageFlow:
                 )
 
                 triage_output = self._crew.run(normalized_message)
+                _force_risky_case_human_review(triage_output)
                 calendar_candidates: list[str] = []
 
                 if triage_output.suggested_calendar_check:
+                    requested_slot = _derive_requested_datetime_slot(
+                        booking_date=triage_output.extracted_booking_date,
+                        request_type=triage_output.extracted_request_type,
+                        subject=normalized_message.subject,
+                        body_text=normalized_message.body_text,
+                        timezone_name=self._settings.default_timezone,
+                    )
                     start = datetime.now(ZoneInfo(self._settings.default_timezone))
-                    calendar_candidates = get_candidate_slots_for_email(
+                    fallback_candidates = get_candidate_slots_for_email(
                         calendar_client=self._calendar_client,
                         start=start,
                         days=14,
                         duration_minutes=60,
                         max_candidates=self._settings.email_max_candidate_slots,
                     )
+                    if requested_slot:
+                        calendar_candidates.append(requested_slot)
+                        for slot in fallback_candidates:
+                            if slot == requested_slot:
+                                continue
+                            calendar_candidates.append(slot)
+                            if len(calendar_candidates) >= self._settings.email_max_candidate_slots:
+                                break
+                    else:
+                        calendar_candidates = fallback_candidates
 
+                draft_allowed = True
+                draft_id = None
+                if draft_allowed and not dry_run:
+                    draft_body = triage_output.reply_draft
+                    if calendar_candidates:
+                        draft_body += "\n\n候補日時:\n" + "\n".join(f"- {slot}" for slot in calendar_candidates)
+                    draft_id = self._gmail_client.create_reply_draft(normalized_message, draft_body)
+
+                draft_created = draft_id is not None
                 ai_output_payload = triage_output.model_dump()
                 if calendar_candidates:
                     ai_output_payload["calendar_candidate_slots"] = calendar_candidates
+                ai_output_payload["audit"] = {
+                    "draft_allowed": draft_allowed,
+                    "draft_created": draft_created,
+                    "draft_skipped_by_dry_run": draft_allowed and dry_run and not draft_created,
+                }
 
                 review_status = "needs_review" if triage_output.needs_human_review else "auto_ok"
                 delivery_status = "dry_run_skipped" if dry_run else "pending_draft"
@@ -74,13 +107,6 @@ class EmailTriageFlow:
                     human_review_status=review_status,
                     delivery_status=delivery_status,
                 )
-
-                draft_id = None
-                if not dry_run:
-                    draft_body = triage_output.reply_draft
-                    if calendar_candidates:
-                        draft_body += "\n\n候補日時:\n" + "\n".join(f"- {slot}" for slot in calendar_candidates)
-                    draft_id = self._gmail_client.create_reply_draft(normalized_message, draft_body)
 
                 results.append(
                     {
@@ -110,3 +136,58 @@ class EmailTriageFlow:
             "failed": len([r for r in results if r["status"] == "error"]),
             "results": results,
         }
+
+
+def _force_risky_case_human_review(triage_output) -> None:
+    if triage_output.category in {"booking_change_cancel", "scheduling_request"}:
+        triage_output.needs_human_review = True
+    if triage_output.suggested_calendar_check:
+        triage_output.needs_human_review = True
+    if triage_output.urgency == "high":
+        triage_output.needs_human_review = True
+
+
+_REQUESTED_TIME_ARROW_RE = re.compile(
+    r"(\d{1,2})(?::|：|時)(\d{2})?\s*(?:分)?\s*(?:→|->|⇒|から)\s*(\d{1,2})(?::|：|時)(\d{2})?"
+)
+
+
+def _derive_requested_datetime_slot(
+    *,
+    booking_date: str | None,
+    request_type: str | None,
+    subject: str,
+    body_text: str,
+    timezone_name: str,
+) -> str | None:
+    if not booking_date:
+        return None
+
+    texts = [request_type or "", f"{subject}\n{body_text}"]
+    for text in texts:
+        match = _REQUESTED_TIME_ARROW_RE.search(text)
+        if not match:
+            continue
+        hour_minute = _parse_hour_minute(match.group(3), match.group(4))
+        if hour_minute is None:
+            continue
+        hour, minute = hour_minute
+        try:
+            candidate = datetime.fromisoformat(f"{booking_date}T{hour:02d}:{minute:02d}:00")
+        except ValueError:
+            return None
+        return candidate.replace(tzinfo=ZoneInfo(timezone_name)).isoformat()
+    return None
+
+
+def _parse_hour_minute(hour_text: str | None, minute_text: str | None) -> tuple[int, int] | None:
+    if hour_text is None:
+        return None
+    try:
+        hour = int(hour_text)
+        minute = int(minute_text) if minute_text is not None else 0
+    except ValueError:
+        return None
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return None
+    return hour, minute
