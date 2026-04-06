@@ -52,6 +52,15 @@ def _messages() -> list[EmailMessageInput]:
     ]
 
 
+class StaticEmailExecutor(FakeExecutor):
+    def __init__(self, triage_payload: dict) -> None:
+        self._triage_payload = triage_payload
+
+    def run_structured(self, **kwargs):  # type: ignore[override]
+        output_model = kwargs["output_model"]
+        return output_model.model_validate(self._triage_payload)
+
+
 def test_email_flow_dry_run_and_sqlite_save(tmp_path) -> None:
     settings = _settings(tmp_path)
     repository = SQLiteRepository(settings.database_url)
@@ -108,3 +117,191 @@ def test_email_flow_create_draft(tmp_path) -> None:
     assert result["success"] == 2
     assert len(gmail_client.created_drafts) == 2
     assert all(item["draft_id"] is not None for item in result["results"])
+
+
+def test_booking_change_cancel_forces_human_review(tmp_path) -> None:
+    settings = _settings(tmp_path)
+    repository = SQLiteRepository(settings.database_url)
+    gmail_client = FakeGmailClient(_messages())
+    calendar_client = FakeCalendarClient()
+    crew = EmailResponseCrew(FakeExecutor())
+    flow = EmailTriageFlow(
+        settings=settings,
+        gmail_client=gmail_client,
+        calendar_client=calendar_client,
+        repository=repository,
+        crew=crew,
+    )
+
+    result = flow.run(max_messages=10, dry_run=True)
+
+    triage = result["results"][0]["triage"]
+    assert triage["category"] == "booking_change_cancel"
+    assert triage["needs_human_review"] is True
+
+
+def test_suggested_calendar_check_true_forces_human_review(tmp_path) -> None:
+    settings = _settings(tmp_path)
+    repository = SQLiteRepository(settings.database_url)
+    gmail_client = FakeGmailClient(
+        [
+            EmailMessageInput(
+                gmail_message_id="calendar-check-1",
+                thread_id="thread-calendar-check",
+                subject="一般問い合わせ",
+                from_address="lead@example.com",
+                to_address="team@example.com",
+                received_at="2026-03-26T13:10:00+09:00",
+                body_text="サービスについて質問です。",
+            )
+        ]
+    )
+    calendar_client = FakeCalendarClient()
+    crew = EmailResponseCrew(
+        StaticEmailExecutor(
+            {
+                "category": "inquiry",
+                "urgency": "medium",
+                "reply_draft": "承知しました。",
+                "confidence": 0.95,
+                "needs_human_review": False,
+                "extracted_booking_date": None,
+                "extracted_customer_name": "lead",
+                "extracted_request_type": "inquiry",
+                "suggested_calendar_check": True,
+            }
+        )
+    )
+    flow = EmailTriageFlow(
+        settings=settings,
+        gmail_client=gmail_client,
+        calendar_client=calendar_client,
+        repository=repository,
+        crew=crew,
+    )
+
+    result = flow.run(max_messages=10, dry_run=True)
+    assert result["results"][0]["triage"]["needs_human_review"] is True
+
+
+def test_high_urgency_forces_human_review(tmp_path) -> None:
+    settings = _settings(tmp_path)
+    repository = SQLiteRepository(settings.database_url)
+    gmail_client = FakeGmailClient(
+        [
+            EmailMessageInput(
+                gmail_message_id="high-urgency-1",
+                thread_id="thread-high-urgency",
+                subject="一般問い合わせ",
+                from_address="lead@example.com",
+                to_address="team@example.com",
+                received_at="2026-03-26T13:20:00+09:00",
+                body_text="詳細確認をお願いします。",
+            )
+        ]
+    )
+    calendar_client = FakeCalendarClient()
+    crew = EmailResponseCrew(
+        StaticEmailExecutor(
+            {
+                "category": "inquiry",
+                "urgency": "high",
+                "reply_draft": "承知しました。",
+                "confidence": 0.95,
+                "needs_human_review": False,
+                "extracted_booking_date": None,
+                "extracted_customer_name": "lead",
+                "extracted_request_type": "inquiry",
+                "suggested_calendar_check": False,
+            }
+        )
+    )
+    flow = EmailTriageFlow(
+        settings=settings,
+        gmail_client=gmail_client,
+        calendar_client=calendar_client,
+        repository=repository,
+        crew=crew,
+    )
+
+    result = flow.run(max_messages=10, dry_run=True)
+    assert result["results"][0]["triage"]["needs_human_review"] is True
+
+
+def test_dry_run_audit_fields_distinguish_draft_status(tmp_path) -> None:
+    settings = _settings(tmp_path)
+    repository = SQLiteRepository(settings.database_url)
+    gmail_client = FakeGmailClient(_messages())
+    calendar_client = FakeCalendarClient()
+    crew = EmailResponseCrew(FakeExecutor())
+    flow = EmailTriageFlow(
+        settings=settings,
+        gmail_client=gmail_client,
+        calendar_client=calendar_client,
+        repository=repository,
+        crew=crew,
+    )
+
+    result = flow.run(max_messages=10, dry_run=True)
+    audit = result["results"][0]["triage"]["audit"]
+
+    assert audit["draft_allowed"] is True
+    assert audit["draft_created"] is False
+    assert audit["draft_skipped_by_dry_run"] is True
+    assert result["results"][0]["draft_id"] is None
+    assert len(gmail_client.created_drafts) == 0
+
+
+def test_requested_new_datetime_is_first_calendar_candidate(tmp_path, monkeypatch) -> None:
+    settings = _settings(tmp_path)
+    repository = SQLiteRepository(settings.database_url)
+    gmail_client = FakeGmailClient(
+        [
+            EmailMessageInput(
+                gmail_message_id="change-time-1",
+                thread_id="thread-change-time",
+                subject="会議時間の相談",
+                from_address="customer@example.com",
+                to_address="team@example.com",
+                received_at="2026-03-26T13:30:00+09:00",
+                body_text="明日のmeetingを13:00から14:00に変更したい",
+            )
+        ]
+    )
+    calendar_client = FakeCalendarClient()
+    crew = EmailResponseCrew(
+        StaticEmailExecutor(
+            {
+                "category": "booking_change_cancel",
+                "urgency": "medium",
+                "reply_draft": "承知しました。",
+                "confidence": 0.95,
+                "needs_human_review": False,
+                "extracted_booking_date": "2026-04-06",
+                "extracted_customer_name": "customer",
+                "extracted_request_type": "meeting時間変更(13:00→14:00)",
+                "suggested_calendar_check": True,
+            }
+        )
+    )
+    flow = EmailTriageFlow(
+        settings=settings,
+        gmail_client=gmail_client,
+        calendar_client=calendar_client,
+        repository=repository,
+        crew=crew,
+    )
+
+    monkeypatch.setattr(
+        "internal_automation.flows.email_triage_flow.get_candidate_slots_for_email",
+        lambda **kwargs: [
+            "2026-04-06T09:14:46+09:00",
+            "2026-04-06T09:44:46+09:00",
+        ],
+    )
+
+    result = flow.run(max_messages=10, dry_run=True)
+    slots = result["results"][0]["triage"]["calendar_candidate_slots"]
+
+    assert slots[0] == "2026-04-06T14:00:00+09:00"
+    assert slots[1] == "2026-04-06T09:14:46+09:00"
