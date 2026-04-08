@@ -35,5 +35,14 @@ def test_daily_digest_flow_structured_output(tmp_path) -> None:
     result = flow.run(date_yyyy_mm_dd=date)
 
     assert result["flow"] == "digest"
+    assert result["output"]["date"] == date
     assert "top_highlights" in result["output"]
+    assert "important_email_actions" in result["output"]
+    assert "important_meeting_actions" in result["output"]
+    assert "open_questions" in result["output"]
+    assert "carry_over" in result["output"]
     assert isinstance(result["output"]["pending_items"], list)
+    assert isinstance(result["output"]["important_email_actions"], list)
+    assert isinstance(result["output"]["important_meeting_actions"], list)
+    assert isinstance(result["output"]["open_questions"], list)
+    assert isinstance(result["output"]["carry_over"], list)

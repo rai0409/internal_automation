@@ -9,6 +9,7 @@ from internal_automation.config import Settings
 from internal_automation.crews.email_response_crew import EmailResponseCrew
 from internal_automation.integrations.gcal_client import CalendarClient
 from internal_automation.integrations.gmail_client import GmailClient
+from internal_automation.schemas.email import EmailTriageFinalOutput, EmailTriageOutput
 from internal_automation.storage.repository import AutomationRepository
 from internal_automation.tools.calendar_tools import get_candidate_slots_for_email
 from internal_automation.tools.mail_tools import normalize_text
@@ -87,14 +88,16 @@ class EmailTriageFlow:
                     draft_id = self._gmail_client.create_reply_draft(normalized_message, draft_body)
 
                 draft_created = draft_id is not None
-                ai_output_payload = triage_output.model_dump()
-                if calendar_candidates:
-                    ai_output_payload["calendar_candidate_slots"] = calendar_candidates
-                ai_output_payload["audit"] = {
+                audit_payload = {
                     "draft_allowed": draft_allowed,
                     "draft_created": draft_created,
                     "draft_skipped_by_dry_run": draft_allowed and dry_run and not draft_created,
                 }
+                ai_output_payload = _normalize_email_triage_output(
+                    triage_output=triage_output,
+                    calendar_candidate_slots=calendar_candidates,
+                    audit_payload=audit_payload,
+                )
 
                 review_status = "needs_review" if triage_output.needs_human_review else "auto_ok"
                 delivery_status = "dry_run_skipped" if dry_run else "pending_draft"
@@ -145,6 +148,18 @@ def _force_risky_case_human_review(triage_output) -> None:
         triage_output.needs_human_review = True
     if triage_output.urgency == "high":
         triage_output.needs_human_review = True
+
+
+def _normalize_email_triage_output(
+    *,
+    triage_output: EmailTriageOutput,
+    calendar_candidate_slots: list[str],
+    audit_payload: dict[str, bool],
+) -> dict:
+    payload = triage_output.model_dump()
+    payload["calendar_candidate_slots"] = list(calendar_candidate_slots or [])
+    payload["audit"] = audit_payload
+    return EmailTriageFinalOutput.model_validate(payload).model_dump()
 
 
 _REQUESTED_TIME_ARROW_RE = re.compile(

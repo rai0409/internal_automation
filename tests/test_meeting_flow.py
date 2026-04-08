@@ -25,7 +25,12 @@ def test_meeting_flow_structured_output(tmp_path) -> None:
 
     assert result["flow"] == "meeting"
     assert "summary" in result["output"]
+    assert "decisions" in result["output"]
+    assert "action_items" in result["output"]
+    assert "open_questions" in result["output"]
+    assert isinstance(result["output"]["decisions"], list)
     assert isinstance(result["output"]["action_items"], list)
+    assert isinstance(result["output"]["open_questions"], list)
 
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     saved = repo.list_meeting_summaries_by_date(today)

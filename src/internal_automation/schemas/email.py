@@ -37,3 +37,23 @@ class EmailTriageOutput(BaseModel):
     extracted_customer_name: str | None = None
     extracted_request_type: str | None = None
     suggested_calendar_check: bool = False
+
+
+class EmailTriageAudit(BaseModel):
+    draft_allowed: bool
+    draft_created: bool
+    draft_skipped_by_dry_run: bool
+
+
+class EmailTriageFinalOutput(BaseModel):
+    category: CategoryType
+    urgency: UrgencyType
+    reply_draft: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    needs_human_review: bool
+    extracted_booking_date: str | None = None
+    extracted_customer_name: str | None = None
+    extracted_request_type: str | None = None
+    suggested_calendar_check: bool = False
+    calendar_candidate_slots: list[str] = Field(default_factory=list)
+    audit: EmailTriageAudit

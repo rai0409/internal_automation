@@ -43,3 +43,9 @@ This repository is a good fit for teams that need:
 - Gmail / Calendar workflow support
 - draft generation with human review
 - lightweight internal tooling
+
+## License
+
+This repository is source-available for personal study, research, and evaluation.
+Commercial use requires prior written permission and a separate paid license.
+See `LICENSE` for details.

@@ -3,8 +3,13 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from internal_automation.schemas.digest import DailyDigestInput, DailyDigestOutput
-from internal_automation.schemas.email import EmailMessageInput, EmailTriageOutput
+from internal_automation.schemas.digest import DailyDigestFinalOutput, DailyDigestInput, DailyDigestOutput
+from internal_automation.schemas.email import (
+    EmailMessageInput,
+    EmailTriageAudit,
+    EmailTriageFinalOutput,
+    EmailTriageOutput,
+)
 from internal_automation.schemas.meeting import MeetingSummaryInput, MeetingSummaryOutput
 
 
@@ -23,8 +28,22 @@ def test_email_schema_validation_success() -> None:
         confidence=0.9,
         needs_human_review=False,
     )
+    final_output = EmailTriageFinalOutput(
+        category="inquiry",
+        urgency="medium",
+        reply_draft="承知しました。",
+        confidence=0.9,
+        needs_human_review=False,
+        calendar_candidate_slots=[],
+        audit=EmailTriageAudit(
+            draft_allowed=True,
+            draft_created=False,
+            draft_skipped_by_dry_run=True,
+        ),
+    )
     assert email.subject == "件名"
     assert output.category == "inquiry"
+    assert final_output.calendar_candidate_slots == []
 
 
 def test_email_schema_validation_failure() -> None:
@@ -63,7 +82,19 @@ def test_meeting_digest_schema_validation() -> None:
         booking_changes=["変更なし"],
         next_day_priorities=["優先対応"],
     )
+    digest_final_out = DailyDigestFinalOutput(
+        date="2026-03-26",
+        top_highlights=["ハイライト"],
+        important_email_actions=["保留"],
+        important_meeting_actions=["優先対応"],
+        open_questions=[],
+        carry_over=["変更なし"],
+        pending_items=["保留"],
+        booking_changes=["変更なし"],
+        next_day_priorities=["優先対応"],
+    )
     assert meeting.meeting_title == "定例"
     assert meeting_out.summary == "要約"
     assert digest_in.date == "2026-03-26"
     assert digest_out.top_highlights[0] == "ハイライト"
+    assert digest_final_out.date == "2026-03-26"

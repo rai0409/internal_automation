@@ -6,6 +6,4 @@ __pycache__/
 *.pyo
 *.pyd
 internal_automation.db
-*.db
-credentials/*.json
-!credentials/.gitkeep
+*.dbcredentials/

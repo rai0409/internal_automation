@@ -252,6 +252,65 @@ def test_dry_run_audit_fields_distinguish_draft_status(tmp_path) -> None:
     assert len(gmail_client.created_drafts) == 0
 
 
+def test_email_flow_output_contract_has_stable_fields(tmp_path) -> None:
+    settings = _settings(tmp_path)
+    repository = SQLiteRepository(settings.database_url)
+    gmail_client = FakeGmailClient(
+        [
+            EmailMessageInput(
+                gmail_message_id="stable-contract-1",
+                thread_id="thread-stable-contract",
+                subject="一般問い合わせ",
+                from_address="lead@example.com",
+                to_address="team@example.com",
+                received_at="2026-03-26T13:20:00+09:00",
+                body_text="詳細確認をお願いします。",
+            )
+        ]
+    )
+    calendar_client = FakeCalendarClient()
+    crew = EmailResponseCrew(
+        StaticEmailExecutor(
+            {
+                "category": "inquiry",
+                "urgency": "medium",
+                "reply_draft": "承知しました。",
+                "confidence": 0.95,
+                "needs_human_review": False,
+                "extracted_booking_date": None,
+                "extracted_customer_name": "lead",
+                "extracted_request_type": "inquiry",
+                "suggested_calendar_check": False,
+            }
+        )
+    )
+    flow = EmailTriageFlow(
+        settings=settings,
+        gmail_client=gmail_client,
+        calendar_client=calendar_client,
+        repository=repository,
+        crew=crew,
+    )
+
+    result = flow.run(max_messages=10, dry_run=True)
+    triage = result["results"][0]["triage"]
+
+    assert triage["category"] == "inquiry"
+    assert triage["urgency"] == "medium"
+    assert triage["reply_draft"]
+    assert triage["confidence"] == 0.95
+    assert triage["needs_human_review"] is False
+    assert triage["extracted_booking_date"] is None
+    assert triage["extracted_customer_name"] == "lead"
+    assert triage["extracted_request_type"] == "inquiry"
+    assert triage["suggested_calendar_check"] is False
+    assert triage["calendar_candidate_slots"] == []
+    assert isinstance(triage["audit"], dict)
+    assert triage["audit"]["draft_allowed"] is True
+    assert triage["audit"]["draft_created"] is False
+    assert triage["audit"]["draft_skipped_by_dry_run"] is True
+
+
 def test_requested_new_datetime_is_first_calendar_candidate(tmp_path, monkeypatch) -> None:
     settings = _settings(tmp_path)
     repository = SQLiteRepository(settings.database_url)
