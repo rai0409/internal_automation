@@ -9,6 +9,12 @@ from internal_automation.config import Settings
 from internal_automation.crews.email_response_crew import EmailResponseCrew
 from internal_automation.integrations.gcal_client import CalendarClient
 from internal_automation.integrations.gmail_client import GmailClient
+from internal_automation.policies.email_policy import (
+    apply_deterministic_triage_hints,
+    apply_human_review_policy,
+    is_draft_allowed,
+)
+from internal_automation.rules.mail_rules import build_mail_rule_signals
 from internal_automation.schemas.email import EmailTriageFinalOutput, EmailTriageOutput
 from internal_automation.storage.repository import AutomationRepository
 from internal_automation.tools.calendar_tools import get_candidate_slots_for_email
@@ -47,9 +53,15 @@ class EmailTriageFlow:
                         "subject": message.subject.strip(),
                     }
                 )
+                rule_signals = build_mail_rule_signals(
+                    subject=normalized_message.subject,
+                    from_address=normalized_message.from_address,
+                    body_text=normalized_message.body_text,
+                )
 
                 triage_output = self._crew.run(normalized_message)
-                _force_risky_case_human_review(triage_output)
+                apply_deterministic_triage_hints(triage_output=triage_output, rule_signals=rule_signals)
+                apply_human_review_policy(triage_output=triage_output)
                 calendar_candidates: list[str] = []
 
                 if triage_output.suggested_calendar_check:
@@ -79,7 +91,7 @@ class EmailTriageFlow:
                     else:
                         calendar_candidates = fallback_candidates
 
-                draft_allowed = True
+                draft_allowed = is_draft_allowed(triage_output=triage_output, rule_signals=rule_signals)
                 draft_id = None
                 if draft_allowed and not dry_run:
                     draft_body = triage_output.reply_draft
@@ -139,15 +151,6 @@ class EmailTriageFlow:
             "failed": len([r for r in results if r["status"] == "error"]),
             "results": results,
         }
-
-
-def _force_risky_case_human_review(triage_output) -> None:
-    if triage_output.category in {"booking_change_cancel", "scheduling_request"}:
-        triage_output.needs_human_review = True
-    if triage_output.suggested_calendar_check:
-        triage_output.needs_human_review = True
-    if triage_output.urgency == "high":
-        triage_output.needs_human_review = True
 
 
 def _normalize_email_triage_output(
