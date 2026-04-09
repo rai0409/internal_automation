@@ -85,6 +85,7 @@ def test_meeting_digest_schema_validation() -> None:
     digest_final_out = DailyDigestFinalOutput(
         date="2026-03-26",
         top_highlights=["ハイライト"],
+        important_actions=["保留"],
         important_email_actions=["保留"],
         important_meeting_actions=["優先対応"],
         open_questions=[],
@@ -98,3 +99,4 @@ def test_meeting_digest_schema_validation() -> None:
     assert digest_in.date == "2026-03-26"
     assert digest_out.top_highlights[0] == "ハイライト"
     assert digest_final_out.date == "2026-03-26"
+    assert digest_final_out.important_actions[0] == "保留"

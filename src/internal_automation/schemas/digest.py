@@ -20,6 +20,7 @@ class DailyDigestOutput(BaseModel):
 class DailyDigestFinalOutput(BaseModel):
     date: str
     top_highlights: list[str] = Field(default_factory=list)
+    important_actions: list[str] = Field(default_factory=list)
     important_email_actions: list[str] = Field(default_factory=list)
     important_meeting_actions: list[str] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)
