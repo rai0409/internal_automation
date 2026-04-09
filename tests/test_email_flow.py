@@ -364,3 +364,54 @@ def test_requested_new_datetime_is_first_calendar_candidate(tmp_path, monkeypatc
 
     assert slots[0] == "2026-04-06T14:00:00+09:00"
     assert slots[1] == "2026-04-06T09:14:46+09:00"
+
+
+def test_no_reply_noise_message_does_not_create_draft(tmp_path) -> None:
+    settings = _settings(tmp_path)
+    repository = SQLiteRepository(settings.database_url)
+    gmail_client = FakeGmailClient(
+        [
+            EmailMessageInput(
+                gmail_message_id="noise-1",
+                thread_id="thread-noise",
+                subject="Monthly newsletter",
+                from_address="no-reply@news.example.com",
+                to_address="team@example.com",
+                received_at="2026-03-26T15:30:00+09:00",
+                body_text="配信停止はこちら / unsubscribe",
+            )
+        ]
+    )
+    calendar_client = FakeCalendarClient()
+    crew = EmailResponseCrew(
+        StaticEmailExecutor(
+            {
+                "category": "inquiry",
+                "urgency": "medium",
+                "reply_draft": "承知しました。",
+                "confidence": 0.95,
+                "needs_human_review": False,
+                "extracted_booking_date": None,
+                "extracted_customer_name": "lead",
+                "extracted_request_type": "inquiry",
+                "suggested_calendar_check": False,
+            }
+        )
+    )
+    flow = EmailTriageFlow(
+        settings=settings,
+        gmail_client=gmail_client,
+        calendar_client=calendar_client,
+        repository=repository,
+        crew=crew,
+    )
+
+    result = flow.run(max_messages=10, dry_run=False)
+    triage = result["results"][0]["triage"]
+
+    assert result["success"] == 1
+    assert result["results"][0]["draft_id"] is None
+    assert len(gmail_client.created_drafts) == 0
+    assert triage["audit"]["draft_allowed"] is False
+    assert triage["audit"]["draft_created"] is False
+    assert triage["audit"]["draft_skipped_by_dry_run"] is False
