@@ -131,6 +131,90 @@ class SQLiteRepository(AutomationRepository):
     def list_meeting_summaries_by_date(self, date_yyyy_mm_dd: str) -> list[dict]:
         return self._list_by_date("meeting_summaries", date_yyyy_mm_dd)
 
+    def list_pending_mail_triage_for_review(self) -> list[dict]:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """
+                SELECT id, external_id, created_at, human_review_status, delivery_status
+                FROM mail_triage_results
+                WHERE human_review_status != 'auto_ok'
+                ORDER BY created_at ASC
+                """
+            )
+            rows = cursor.fetchall()
+
+        return [
+            {
+                "id": row[0],
+                "external_id": row[1],
+                "created_at": row[2],
+                "human_review_status": row[3],
+                "delivery_status": row[4],
+            }
+            for row in rows
+        ]
+
+    def update_mail_triage_review_status(
+        self,
+        *,
+        record_id: int,
+        human_review_status: str | None = None,
+        delivery_status: str | None = None,
+    ) -> dict:
+        if human_review_status is None and delivery_status is None:
+            raise ValueError("Either human_review_status or delivery_status must be provided")
+
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self._connect() as conn:
+            existing = conn.execute(
+                """
+                SELECT id, human_review_status, delivery_status
+                FROM mail_triage_results
+                WHERE id = ?
+                """,
+                (record_id,),
+            ).fetchone()
+            if existing is None:
+                raise ValueError(f"mail_triage_results record not found: id={record_id}")
+
+            fields: list[str] = []
+            values: list[object] = []
+            if human_review_status is not None:
+                fields.append("human_review_status = ?")
+                values.append(human_review_status)
+            if delivery_status is not None:
+                fields.append("delivery_status = ?")
+                values.append(delivery_status)
+            fields.append("updated_at = ?")
+            values.append(now)
+            values.append(record_id)
+
+            conn.execute(
+                f"""
+                UPDATE mail_triage_results
+                SET {", ".join(fields)}
+                WHERE id = ?
+                """,
+                values,
+            )
+            conn.commit()
+
+            updated = conn.execute(
+                """
+                SELECT human_review_status, delivery_status
+                FROM mail_triage_results
+                WHERE id = ?
+                """,
+                (record_id,),
+            ).fetchone()
+
+        if updated is None:
+            raise ValueError(f"mail_triage_results record not found after update: id={record_id}")
+        return {
+            "human_review_status": updated[0],
+            "delivery_status": updated[1],
+        }
+
     def _insert(
         self,
         *,

@@ -50,3 +50,17 @@ class AutomationRepository(ABC):
     @abstractmethod
     def list_meeting_summaries_by_date(self, date_yyyy_mm_dd: str) -> list[dict]:
         raise NotImplementedError
+
+    @abstractmethod
+    def list_pending_mail_triage_for_review(self) -> list[dict]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def update_mail_triage_review_status(
+        self,
+        *,
+        record_id: int,
+        human_review_status: str | None = None,
+        delivery_status: str | None = None,
+    ) -> dict:
+        raise NotImplementedError

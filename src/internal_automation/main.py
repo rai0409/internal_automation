@@ -29,34 +29,38 @@ def main() -> int:
 
     try:
         repository = SQLiteRepository(settings.database_url)
-        executor = CrewAIExecutor(model=settings.crewai_model, api_key=settings.anthropic_api_key)
 
-        if args.flow == "email":
-            gmail_client = GoogleGmailClient(settings)
-            gcal_client = GoogleCalendarClient(settings)
-            crew = EmailResponseCrew(executor)
-            flow = EmailTriageFlow(
-                settings=settings,
-                gmail_client=gmail_client,
-                calendar_client=gcal_client,
-                repository=repository,
-                crew=crew,
-            )
-            result = flow.run(max_messages=args.max_messages, dry_run=args.dry_run)
-        elif args.flow == "meeting":
-            if not args.input:
-                raise ValueError("--flow meeting requires --input")
-            meeting_input = load_meeting_input(args.input)
-            crew = MeetingSummaryCrew(executor)
-            flow = MeetingSummaryFlow(repository=repository, crew=crew)
-            result = flow.run(meeting_input)
-        elif args.flow == "digest":
-            date_yyyy_mm_dd = args.date or datetime.now(ZoneInfo(settings.default_timezone)).strftime("%Y-%m-%d")
-            crew = DailyDigestCrew(executor)
-            flow = DailyDigestFlow(repository=repository, crew=crew)
-            result = flow.run(date_yyyy_mm_dd=date_yyyy_mm_dd)
+        if args.flow == "review":
+            result = _run_review_flow(repository=repository, args=args)
         else:
-            raise ValueError(f"Unsupported flow: {args.flow}")
+            executor = CrewAIExecutor(model=settings.crewai_model, api_key=settings.anthropic_api_key)
+
+            if args.flow == "email":
+                gmail_client = GoogleGmailClient(settings)
+                gcal_client = GoogleCalendarClient(settings)
+                crew = EmailResponseCrew(executor)
+                flow = EmailTriageFlow(
+                    settings=settings,
+                    gmail_client=gmail_client,
+                    calendar_client=gcal_client,
+                    repository=repository,
+                    crew=crew,
+                )
+                result = flow.run(max_messages=args.max_messages, dry_run=args.dry_run)
+            elif args.flow == "meeting":
+                if not args.input:
+                    raise ValueError("--flow meeting requires --input")
+                meeting_input = load_meeting_input(args.input)
+                crew = MeetingSummaryCrew(executor)
+                flow = MeetingSummaryFlow(repository=repository, crew=crew)
+                result = flow.run(meeting_input)
+            elif args.flow == "digest":
+                date_yyyy_mm_dd = args.date or datetime.now(ZoneInfo(settings.default_timezone)).strftime("%Y-%m-%d")
+                crew = DailyDigestCrew(executor)
+                flow = DailyDigestFlow(repository=repository, crew=crew)
+                result = flow.run(date_yyyy_mm_dd=date_yyyy_mm_dd)
+            else:
+                raise ValueError(f"Unsupported flow: {args.flow}")
 
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
@@ -66,13 +70,48 @@ def main() -> int:
         return 1
 
 
+def _run_review_flow(*, repository: SQLiteRepository, args: argparse.Namespace) -> dict:
+    if not args.action:
+        raise ValueError("--flow review requires --action")
+
+    if args.action == "list-pending":
+        records = repository.list_pending_mail_triage_for_review()
+        return {
+            "flow": "review",
+            "action": "list-pending",
+            "records": records,
+        }
+
+    if args.action == "update-status":
+        if args.record_id is None:
+            raise ValueError("--action update-status requires --record-id")
+        updated_fields = repository.update_mail_triage_review_status(
+            record_id=args.record_id,
+            human_review_status=args.human_review_status,
+            delivery_status=args.delivery_status,
+        )
+        return {
+            "flow": "review",
+            "action": "update-status",
+            "success": True,
+            "record_id": args.record_id,
+            "updated_fields": updated_fields,
+        }
+
+    raise ValueError(f"Unsupported review action: {args.action}")
+
+
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="internal_automation CLI")
-    parser.add_argument("--flow", required=True, choices=["email", "meeting", "digest"])
+    parser.add_argument("--flow", required=True, choices=["email", "meeting", "digest", "review"])
     parser.add_argument("--max-messages", type=int, default=10)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--input", type=str)
     parser.add_argument("--date", type=str)
+    parser.add_argument("--action", choices=["list-pending", "update-status"])
+    parser.add_argument("--record-id", type=int)
+    parser.add_argument("--human-review-status", type=str)
+    parser.add_argument("--delivery-status", type=str)
     return parser.parse_args()
 
 
