@@ -363,7 +363,7 @@ def test_requested_new_datetime_is_first_calendar_candidate(tmp_path, monkeypatc
     slots = result["results"][0]["triage"]["calendar_candidate_slots"]
 
     assert slots[0] == "2026-04-06T14:00:00+09:00"
-    assert slots[1] == "2026-04-06T09:14:46+09:00"
+    assert slots[1] == "2026-04-06T09:30:00+09:00"
 
 
 def test_no_reply_noise_message_does_not_create_draft(tmp_path) -> None:
