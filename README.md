@@ -1,116 +1,225 @@
-# internal_automation (Current Behavior)
+# Internal Automation for Gmail, Calendar, and Reviewable Operations
 
-Gmail / Calendar / 会議議事録を対象に、3つの flow を CLI で実行する Python プロジェクトです。  
-本 README は「現行実装の契約」を説明します。
+Production-minded workflow automation for internal teams handling email triage, scheduling coordination, meeting summaries, and daily operational review.
 
-## Current Execution Units
+This repository focuses on **reviewable automation** rather than black-box autonomy:
+- structured outputs
+- explicit workflow states
+- human review checkpoints
+- practical CLI-based operation
+- integration with Gmail and Google Calendar
 
-- `email`
-- `meeting`
-- `digest`
+## Why this exists
 
-`src/internal_automation/main.py` の `--flow` で上記 3 種類を実行します。
+Many internal teams spend too much time on repetitive operational work such as:
 
-## Quick Start
+- triaging inbound email
+- drafting replies for scheduling or customer coordination
+- checking calendars for candidate slots
+- summarizing meetings into actionable outputs
+- carrying over unresolved items into the next day
+- manually tracking what still needs human review
 
+This project reduces that overhead while keeping the workflow transparent, inspectable, and safe for real business use.
+
+## What it does
+
+### 1. Email triage
+Processes unread email, normalizes content, applies deterministic rules plus LLM triage, and stores structured results.
+
+Current behavior includes:
+- unread email retrieval
+- structured triage output
+- draft generation support
+- calendar candidate slot generation when needed
+- explicit human review flags
+- deterministic suppression of obvious noise-like emails
+
+### 2. Meeting summarization
+Processes a meeting input payload and stores:
+- summary
+- decisions
+- action items
+- open questions
+
+### 3. Daily digest
+Aggregates saved triage results and meeting summaries by date to produce:
+- top highlights
+- important actions
+- carry-over items
+- open questions collected from meeting summaries
+
+### 4. Review workflow
+Supports human-in-the-loop follow-up on saved email triage records.
+
+Current review CLI supports:
+- listing pending review records
+- updating review / delivery status for saved mail triage results
+
+## Example workflow
+
+Unread email  
+→ deterministic rule signals  
+→ LLM triage  
+→ optional calendar slot generation  
+→ draft creation or suppression  
+→ structured persistence  
+→ human review  
+→ status update
+
+## Current CLI flows
+
+### Email
 ```bash
-cd /home/rai/internal_automation
+uv run python -m internal_automation.main --flow email --dry-run
+Meeting
+uv run python -m internal_automation.main --flow meeting --input sample.json
+Digest
+uv run python -m internal_automation.main --flow digest --date 2026-04-11
+Review
+
+List pending review records:
+
+uv run python -m internal_automation.main --flow review --action list-pending
+
+Update status for a saved triage record:
+
+uv run python -m internal_automation.main --flow review --action update-status --record-id 1 --human-review-status auto_ok --delivery-status draft_sent
+Email workflow details
+
+The email workflow is designed to be practical rather than fully autonomous.
+
+Current behavior:
+
+retrieves unread messages using Gmail
+normalizes subject/body text
+applies deterministic mail rules before/after model output
+runs structured LLM triage
+forces human review for higher-risk cases
+computes calendar candidate slots when scheduling review is needed
+stores raw input, normalized input, AI output, and workflow status
+
+Examples of current safety behavior:
+
+dry-run does not create drafts
+obvious noise-like messages can suppress draft creation
+requested datetime stays at the front when scheduling candidates are built
+fallback candidate slots are normalized and prioritized for readability
+Calendar candidate slot behavior
+
+Current slot behavior is intentionally lightweight and practical:
+
+requested slot stays first when extracted
+fallback candidates are normalized to :00 / :30
+nearby candidates are preferred
+same-day candidates are preferred first
+next business day is preferred next
+weekend exclusion is lightweight and intentionally minimal
+
+This is not a full scheduling engine. It is a practical reply-support mechanism for internal operations.
+
+Review workflow details
+
+Saved email triage records include workflow state fields such as:
+
+human_review_status
+delivery_status
+
+The current review workflow focuses on mail_triage_results first.
+
+This keeps the implementation narrow and operationally useful before expanding review tooling to:
+
+meeting summaries
+daily digests
+richer approval/export workflows
+Storage
+
+The project currently uses SQLite for local persistence.
+
+Primary tables:
+
+mail_triage_results
+meeting_summaries
+daily_digests
+
+Saved records include:
+
+raw input
+normalized input
+AI output
+created / updated timestamps
+human review status
+delivery status
+Quick start
 uv sync
 uv run pytest
-```
 
-flow 実行例:
+Run email triage in dry-run mode:
 
-```bash
-# email (dry-run: draft は作成しない)
-uv run python -m internal_automation.main --flow email --dry-run --max-messages 10
+uv run python -m internal_automation.main --flow email --dry-run
+Repository layout
+.
+├── docs/
+├── examples/
+├── src/
+│   └── internal_automation/
+├── tests/
+├── .env.example
+├── .gitignore
+├── LICENSE
+├── README.md
+├── pyproject.toml
+└── uv.lock
+Environment
 
-# meeting (--input は MeetingSummaryInput 1件の JSON)
-uv run python -m internal_automation.main --flow meeting --input sample.json
+Main environment variables are defined in .env.example, including:
 
-# digest (対象日を明示)
-uv run python -m internal_automation.main --flow digest --date 2026-04-09
-```
+DATABASE_URL
+GOOGLE_CLIENT_SECRET_PATH
+GOOGLE_TOKEN_PATH
+GMAIL_USER_ID
+GMAIL_QUERY
+GCAL_CALENDAR_ID
+ANTHROPIC_API_KEY
+CREWAI_MODEL
+DEFAULT_TIMEZONE
+EMAIL_MAX_CANDIDATE_SLOTS
 
-## Storage (SQLite)
+OAuth credentials and tokens are stored locally and are intentionally excluded from version control.
 
-`DATABASE_URL`（例: `sqlite:///./internal_automation.db`）で指定した SQLite に保存します。  
-保存テーブル:
+Positioning
 
-- `mail_triage_results`
-- `meeting_summaries`
-- `daily_digests`
+This repository is best understood as:
 
-各テーブルの保存レコードには共通で以下の状態項目があります。
+a lightweight internal automation MVP
+a reviewable operations workflow tool
+a production-minded base for human-in-the-loop business automation
+a practical foundation for commercial internal ops tooling
 
-- `human_review_status`
-- `delivery_status`
+It is intentionally not yet:
 
-## Flow Contracts (Current)
+a full autonomous agent platform
+a full scheduling platform
+a UI-first product
+a large-scale workflow orchestration system
+Commercial direction
 
-### 1) Email Flow
+This project is suitable as a foundation for commercial internal tooling in areas such as:
 
-対象: unread メールを取得して処理（`GMAIL_QUERY` と `max_messages` に従う）。
+inbox operations
+scheduling assistance
+internal coordination workflows
+meeting follow-up automation
+human-reviewed AI operations systems
 
-現行動作:
+The current implementation prioritizes:
 
-- `--dry-run` では reply draft を作成しない
-- 非 dry-run では reply draft を作成しうる
-- `suggested_calendar_check=true` の場合、候補日時計算が走りうる
-- `calendar_candidate_slots` は最終出力に list で含まれる（空 list を含む）
-- `booking_change_cancel` / `scheduling_request` / `urgency=high` / `suggested_calendar_check=true` で `needs_human_review=true` を強制
+explicit state
+safe reviewability
+simple deployment
+narrow, reliable workflow steps
+License
 
-最終 triage 出力（主なキー）:
-
-- `category`, `urgency`, `reply_draft`, `confidence`, `needs_human_review`
-- `extracted_booking_date`, `extracted_customer_name`, `extracted_request_type`
-- `suggested_calendar_check`, `calendar_candidate_slots`
-- `audit`（`draft_allowed`, `draft_created`, `draft_skipped_by_dry_run`）
-
-### 2) Meeting Flow
-
-`--input` で受けた `MeetingSummaryInput` 1件を処理し、以下を保存します。
-
-- `summary`
-- `decisions`
-- `action_items`
-- `open_questions`
-
-### 3) Digest Flow
-
-対象日（`--date`）単位で、保存済み `triaged emails` と `meeting summaries` を集約します。
-
-現行出力の意味:
-
-- `date`, `top_highlights`, `carry_over` は安定キー
-- `important_actions` は現行の汎用 action フィールド（本線）
-- `next_day_priorities` は翌日優先事項
-- `important_email_actions` と `important_meeting_actions` は backward-compatible / provisional alias
-  - 現行実装では `important_email_actions` は `pending_items` 由来
-  - `important_meeting_actions` は `next_day_priorities` 由来
-- `open_questions` は保存済み meeting summaries から deterministic に集約（重複除去）
-- `carry_over` は `booking_changes` ベースで構成
-
-## Environment Variables (`.env.example`)
-
-主要項目:
-
-- `APP_ENV`, `LOG_LEVEL`: 実行環境・ログレベル
-- `DATABASE_URL`: SQLite 接続先
-- `GOOGLE_CLIENT_SECRET_PATH`, `GOOGLE_TOKEN_PATH`: Google OAuth クレデンシャル/トークンのローカルパス
-- `GMAIL_USER_ID`, `GMAIL_QUERY`: Gmail 取得対象
-- `GCAL_CALENDAR_ID`: 参照カレンダー
-- `ANTHROPIC_API_KEY`, `CREWAI_MODEL`: LLM 実行設定
-- `DEFAULT_TIMEZONE`: 日時解釈のタイムゾーン
-- `EMAIL_MAX_CANDIDATE_SLOTS`: 候補日時の最大件数
-
-運用注意:
-
-- OAuth credential / token はローカル管理し、Git に含めない
-- `.env` に秘密情報を保存する場合はリポジトリ外部流出を防ぐ
-
-## License
-
-This repository is source-available for personal study, research, and evaluation.  
-Commercial use requires prior written permission and a separate paid license.  
-See `LICENSE` for details.
+This repository is source-available for personal study, research, and evaluation.
+Commercial use requires prior written permission and a separate paid license.
+See LICENSE for details.
