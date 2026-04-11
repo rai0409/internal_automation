@@ -75,6 +75,10 @@ class SQLiteRepository(AutomationRepository):
         human_review_status: str,
         delivery_status: str,
     ) -> int:
+        if external_id is not None:
+            existing_id = self._find_id_by_external_id(table="mail_triage_results", external_id=external_id)
+            if existing_id is not None:
+                return existing_id
         return self._insert(
             table="mail_triage_results",
             external_id=external_id,
@@ -115,6 +119,17 @@ class SQLiteRepository(AutomationRepository):
         human_review_status: str,
         delivery_status: str,
     ) -> int:
+        if external_id is not None:
+            existing_id = self._find_id_by_external_id(table="daily_digests", external_id=external_id)
+            if existing_id is not None:
+                return self._update_daily_digest_existing_row(
+                    record_id=existing_id,
+                    raw_input=raw_input,
+                    normalized_input=normalized_input,
+                    ai_output=ai_output,
+                    human_review_status=human_review_status,
+                    delivery_status=delivery_status,
+                )
         return self._insert(
             table="daily_digests",
             external_id=external_id,
@@ -214,6 +229,69 @@ class SQLiteRepository(AutomationRepository):
             "human_review_status": updated[0],
             "delivery_status": updated[1],
         }
+
+    def _find_id_by_external_id(self, *, table: str, external_id: str) -> int | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                f"""
+                SELECT id
+                FROM {table}
+                WHERE external_id = ?
+                ORDER BY id ASC
+                LIMIT 1
+                """,
+                (external_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return int(row[0])
+
+    def _update_daily_digest_existing_row(
+        self,
+        *,
+        record_id: int,
+        raw_input: dict,
+        normalized_input: dict,
+        ai_output: dict,
+        human_review_status: str,
+        delivery_status: str,
+    ) -> int:
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self._connect() as conn:
+            existing = conn.execute(
+                """
+                SELECT id
+                FROM daily_digests
+                WHERE id = ?
+                """,
+                (record_id,),
+            ).fetchone()
+            if existing is None:
+                raise ValueError(f"daily_digests record not found: id={record_id}")
+
+            conn.execute(
+                """
+                UPDATE daily_digests
+                SET raw_input = ?,
+                    normalized_input = ?,
+                    ai_output = ?,
+                    updated_at = ?,
+                    human_review_status = ?,
+                    delivery_status = ?
+                WHERE id = ?
+                """,
+                (
+                    json.dumps(raw_input, ensure_ascii=False),
+                    json.dumps(normalized_input, ensure_ascii=False),
+                    json.dumps(ai_output, ensure_ascii=False),
+                    now,
+                    human_review_status,
+                    delivery_status,
+                    record_id,
+                ),
+            )
+            conn.commit()
+        return record_id
 
     def _insert(
         self,

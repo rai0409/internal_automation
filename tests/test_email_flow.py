@@ -415,3 +415,29 @@ def test_no_reply_noise_message_does_not_create_draft(tmp_path) -> None:
     assert triage["audit"]["draft_allowed"] is False
     assert triage["audit"]["draft_created"] is False
     assert triage["audit"]["draft_skipped_by_dry_run"] is False
+
+
+def test_email_flow_rerun_reuses_existing_mail_triage_records(tmp_path) -> None:
+    settings = _settings(tmp_path)
+    repository = SQLiteRepository(settings.database_url)
+    gmail_client = FakeGmailClient(_messages())
+    calendar_client = FakeCalendarClient()
+    crew = EmailResponseCrew(FakeExecutor())
+    flow = EmailTriageFlow(
+        settings=settings,
+        gmail_client=gmail_client,
+        calendar_client=calendar_client,
+        repository=repository,
+        crew=crew,
+    )
+
+    first = flow.run(max_messages=10, dry_run=True)
+    second = flow.run(max_messages=10, dry_run=True)
+
+    assert first["success"] == 2
+    assert second["success"] == 2
+    assert second["results"][0]["record_id"] == first["results"][0]["record_id"]
+    assert second["results"][1]["record_id"] == first["results"][1]["record_id"]
+    with repository._connect() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM mail_triage_results").fetchone()[0]
+    assert count == 2

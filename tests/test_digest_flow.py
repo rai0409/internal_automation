@@ -90,3 +90,19 @@ def test_daily_digest_flow_populates_open_questions_from_meetings(tmp_path) -> N
         "担当アサイン",
         "リリース判定条件",
     ]
+
+
+def test_daily_digest_flow_rerun_reuses_same_record_id(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/digest-rerun.db")
+    date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    crew = DailyDigestCrew(FakeExecutor())
+    flow = DailyDigestFlow(repository=repo, crew=crew)
+
+    first = flow.run(date_yyyy_mm_dd=date)
+    second = flow.run(date_yyyy_mm_dd=date)
+
+    assert first["record_id"] == second["record_id"]
+    with repo._connect() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM daily_digests WHERE external_id = ?", (date,)).fetchone()[0]
+    assert count == 1
