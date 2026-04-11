@@ -5,11 +5,18 @@ import pytest
 from internal_automation.storage.sqlite_repository import SQLiteRepository
 
 
-def _seed_mail_triage(repo: SQLiteRepository, *, human_review_status: str, delivery_status: str) -> int:
+def _seed_mail_triage(
+    repo: SQLiteRepository,
+    *,
+    human_review_status: str,
+    delivery_status: str,
+    external_id: str | None = "msg",
+    raw_subject: str = "件名",
+) -> int:
     return repo.save_mail_triage(
-        external_id="msg",
-        raw_input={"subject": "件名"},
-        normalized_input={"subject": "件名"},
+        external_id=external_id,
+        raw_input={"subject": raw_subject},
+        normalized_input={"subject": raw_subject},
         ai_output={"category": "inquiry"},
         human_review_status=human_review_status,
         delivery_status=delivery_status,
@@ -73,3 +80,99 @@ def test_update_mail_triage_review_status_raises_when_no_fields_are_provided(tmp
     )
     with pytest.raises(ValueError):
         repo.update_mail_triage_review_status(record_id=record_id)
+
+
+def test_save_mail_triage_reuses_existing_record_for_same_external_id(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    first_id = _seed_mail_triage(
+        repo,
+        external_id="msg-dup",
+        raw_subject="first",
+        human_review_status="needs_review",
+        delivery_status="pending_draft",
+    )
+    second_id = _seed_mail_triage(
+        repo,
+        external_id="msg-dup",
+        raw_subject="second",
+        human_review_status="auto_ok",
+        delivery_status="stored",
+    )
+
+    assert first_id == second_id
+    with repo._connect() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM mail_triage_results").fetchone()[0]
+        row = conn.execute(
+            "SELECT raw_input, human_review_status, delivery_status FROM mail_triage_results WHERE id = ?",
+            (first_id,),
+        ).fetchone()
+    assert count == 1
+    assert row is not None
+    # duplicate save does not overwrite the first row
+    assert "first" in row[0]
+    assert row[1] == "needs_review"
+    assert row[2] == "pending_draft"
+
+
+def test_save_mail_triage_with_none_external_id_still_inserts(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    first_id = _seed_mail_triage(
+        repo,
+        external_id=None,
+        human_review_status="needs_review",
+        delivery_status="pending_draft",
+    )
+    second_id = _seed_mail_triage(
+        repo,
+        external_id=None,
+        human_review_status="needs_review",
+        delivery_status="pending_draft",
+    )
+
+    assert second_id != first_id
+    with repo._connect() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM mail_triage_results").fetchone()[0]
+    assert count == 2
+
+
+def test_save_daily_digest_upserts_by_external_id_and_preserves_created_at(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    first_id = repo.save_daily_digest(
+        external_id="2026-04-11",
+        raw_input={"date": "2026-04-11", "run": 1},
+        normalized_input={"date": "2026-04-11", "run": 1},
+        ai_output={"top_highlights": ["v1"]},
+        human_review_status="pending",
+        delivery_status="stored",
+    )
+    with repo._connect() as conn:
+        first_row = conn.execute(
+            "SELECT created_at, updated_at FROM daily_digests WHERE id = ?",
+            (first_id,),
+        ).fetchone()
+
+    second_id = repo.save_daily_digest(
+        external_id="2026-04-11",
+        raw_input={"date": "2026-04-11", "run": 2},
+        normalized_input={"date": "2026-04-11", "run": 2},
+        ai_output={"top_highlights": ["v2"]},
+        human_review_status="reviewed",
+        delivery_status="delivered",
+    )
+
+    assert second_id == first_id
+    with repo._connect() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM daily_digests").fetchone()[0]
+        row = conn.execute(
+            "SELECT raw_input, ai_output, created_at, updated_at, human_review_status, delivery_status FROM daily_digests WHERE id = ?",
+            (first_id,),
+        ).fetchone()
+    assert count == 1
+    assert row is not None
+    assert "\"run\": 2" in row[0]
+    assert "v2" in row[1]
+    assert first_row is not None
+    assert row[2] == first_row[0]
+    assert row[3] >= first_row[1]
+    assert row[4] == "reviewed"
+    assert row[5] == "delivered"
