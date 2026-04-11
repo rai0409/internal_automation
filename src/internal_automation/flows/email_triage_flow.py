@@ -17,7 +17,10 @@ from internal_automation.policies.email_policy import (
 from internal_automation.rules.mail_rules import build_mail_rule_signals
 from internal_automation.schemas.email import EmailTriageFinalOutput, EmailTriageOutput
 from internal_automation.storage.repository import AutomationRepository
-from internal_automation.tools.calendar_tools import get_candidate_slots_for_email
+from internal_automation.tools.calendar_tools import (
+    build_prioritized_calendar_candidate_slots,
+    get_candidate_slots_for_email,
+)
 from internal_automation.tools.mail_tools import normalize_text
 
 logger = logging.getLogger(__name__)
@@ -80,16 +83,12 @@ class EmailTriageFlow:
                         duration_minutes=60,
                         max_candidates=self._settings.email_max_candidate_slots,
                     )
-                    if requested_slot:
-                        calendar_candidates.append(requested_slot)
-                        for slot in fallback_candidates:
-                            if slot == requested_slot:
-                                continue
-                            calendar_candidates.append(slot)
-                            if len(calendar_candidates) >= self._settings.email_max_candidate_slots:
-                                break
-                    else:
-                        calendar_candidates = fallback_candidates
+                    calendar_candidates = build_prioritized_calendar_candidate_slots(
+                        fallback_candidates=fallback_candidates,
+                        max_candidates=self._settings.email_max_candidate_slots,
+                        timezone_name=self._settings.default_timezone,
+                        requested_slot=requested_slot,
+                    )
 
                 draft_allowed = is_draft_allowed(triage_output=triage_output, rule_signals=rule_signals)
                 draft_id = None
