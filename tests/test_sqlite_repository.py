@@ -35,6 +35,16 @@ def test_list_pending_mail_triage_for_review(tmp_path) -> None:
         human_review_status="auto_ok",
         delivery_status="pending_draft",
     )
+    _seed_mail_triage(
+        repo,
+        human_review_status="reviewed_ok",
+        delivery_status="pending_draft",
+    )
+    _seed_mail_triage(
+        repo,
+        human_review_status="rejected",
+        delivery_status="pending_draft",
+    )
 
     records = repo.list_pending_mail_triage_for_review()
 
@@ -56,19 +66,21 @@ def test_update_mail_triage_review_status_updates_human_and_delivery_status(tmp_
         record_id=record_id,
         human_review_status="reviewed_ok",
     )
-    updated_delivery = repo.update_mail_triage_review_status(
+    updated_both = repo.update_mail_triage_review_status(
         record_id=record_id,
-        delivery_status="sent",
+        human_review_status="auto_ok",
+        delivery_status="draft_sent",
     )
 
     assert updated_human["human_review_status"] == "reviewed_ok"
-    assert updated_delivery["delivery_status"] == "sent"
+    assert updated_both["human_review_status"] == "auto_ok"
+    assert updated_both["delivery_status"] == "draft_sent"
 
 
 def test_update_mail_triage_review_status_raises_for_invalid_record_id(tmp_path) -> None:
     repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
     with pytest.raises(ValueError):
-        repo.update_mail_triage_review_status(record_id=9999, human_review_status="reviewed")
+        repo.update_mail_triage_review_status(record_id=9999, human_review_status="reviewed_ok")
 
 
 def test_update_mail_triage_review_status_raises_when_no_fields_are_provided(tmp_path) -> None:
@@ -142,7 +154,7 @@ def test_save_daily_digest_upserts_by_external_id_and_preserves_created_at(tmp_p
         raw_input={"date": "2026-04-11", "run": 1},
         normalized_input={"date": "2026-04-11", "run": 1},
         ai_output={"top_highlights": ["v1"]},
-        human_review_status="pending",
+        human_review_status="needs_review",
         delivery_status="stored",
     )
     with repo._connect() as conn:
@@ -156,7 +168,7 @@ def test_save_daily_digest_upserts_by_external_id_and_preserves_created_at(tmp_p
         raw_input={"date": "2026-04-11", "run": 2},
         normalized_input={"date": "2026-04-11", "run": 2},
         ai_output={"top_highlights": ["v2"]},
-        human_review_status="reviewed",
+        human_review_status="reviewed_ok",
         delivery_status="delivered",
     )
 
@@ -174,5 +186,114 @@ def test_save_daily_digest_upserts_by_external_id_and_preserves_created_at(tmp_p
     assert first_row is not None
     assert row[2] == first_row[0]
     assert row[3] >= first_row[1]
-    assert row[4] == "reviewed"
+    assert row[4] == "reviewed_ok"
     assert row[5] == "delivered"
+
+
+def test_save_mail_triage_raises_for_invalid_human_review_status(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    with pytest.raises(ValueError):
+        _seed_mail_triage(
+            repo,
+            human_review_status="invalid_status",
+            delivery_status="pending_draft",
+        )
+
+
+def test_save_mail_triage_raises_for_invalid_delivery_status(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    with pytest.raises(ValueError):
+        _seed_mail_triage(
+            repo,
+            human_review_status="needs_review",
+            delivery_status="invalid_status",
+        )
+
+
+def test_update_mail_triage_review_status_raises_for_invalid_human_review_status(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    record_id = _seed_mail_triage(
+        repo,
+        human_review_status="needs_review",
+        delivery_status="pending_draft",
+    )
+    with pytest.raises(ValueError):
+        repo.update_mail_triage_review_status(record_id=record_id, human_review_status="invalid_status")
+
+
+def test_update_mail_triage_review_status_raises_for_invalid_delivery_status(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    record_id = _seed_mail_triage(
+        repo,
+        human_review_status="needs_review",
+        delivery_status="pending_draft",
+    )
+    with pytest.raises(ValueError):
+        repo.update_mail_triage_review_status(record_id=record_id, delivery_status="invalid_status")
+
+
+def test_save_mail_triage_accepts_all_canonical_human_review_statuses(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    statuses = ["needs_review", "auto_ok", "reviewed_ok", "rejected"]
+
+    for idx, status in enumerate(statuses):
+        _seed_mail_triage(
+            repo,
+            external_id=f"msg-canonical-human-{idx}",
+            human_review_status=status,
+            delivery_status="stored",
+        )
+
+    with repo._connect() as conn:
+        rows = conn.execute(
+            "SELECT human_review_status FROM mail_triage_results WHERE external_id LIKE 'msg-canonical-human-%' ORDER BY id ASC"
+        ).fetchall()
+    assert [row[0] for row in rows] == statuses
+
+
+def test_save_mail_triage_accepts_all_canonical_delivery_statuses(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    statuses = ["not_applicable", "pending_draft", "draft_created", "draft_sent", "stored", "delivered"]
+
+    for idx, status in enumerate(statuses):
+        _seed_mail_triage(
+            repo,
+            external_id=f"msg-canonical-delivery-{idx}",
+            human_review_status="needs_review",
+            delivery_status=status,
+        )
+
+    with repo._connect() as conn:
+        rows = conn.execute(
+            "SELECT delivery_status FROM mail_triage_results WHERE external_id LIKE 'msg-canonical-delivery-%' ORDER BY id ASC"
+        ).fetchall()
+    assert [row[0] for row in rows] == statuses
+
+
+def test_save_mail_triage_rejects_legacy_alias_statuses(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    with pytest.raises(ValueError):
+        _seed_mail_triage(
+            repo,
+            human_review_status="pending",
+            delivery_status="stored",
+        )
+    with pytest.raises(ValueError):
+        _seed_mail_triage(
+            repo,
+            human_review_status="needs_review",
+            delivery_status="dry_run_skipped",
+        )
+
+
+def test_update_mail_triage_review_status_rejects_legacy_alias_statuses(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    record_id = _seed_mail_triage(
+        repo,
+        human_review_status="needs_review",
+        delivery_status="pending_draft",
+    )
+    with pytest.raises(ValueError):
+        repo.update_mail_triage_review_status(record_id=record_id, human_review_status="reviewed")
+    with pytest.raises(ValueError):
+        repo.update_mail_triage_review_status(record_id=record_id, delivery_status="sent")

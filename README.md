@@ -125,6 +125,23 @@ Saved email triage records include workflow state fields such as:
 human_review_status
 delivery_status
 
+Canonical human_review_status values (current contract):
+- needs_review
+- auto_ok
+- reviewed_ok
+- rejected
+
+Canonical delivery_status values (current contract):
+- not_applicable
+- pending_draft
+- draft_created
+- draft_sent
+- stored
+- delivered
+
+Pending review rule (current contract):
+- list-pending returns records where `human_review_status == "needs_review"` only.
+
 The current review workflow focuses on mail_triage_results first.
 
 This keeps the implementation narrow and operationally useful before expanding review tooling to:

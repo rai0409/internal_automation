@@ -19,7 +19,7 @@ class MeetingSummaryFlow:
             raw_input=meeting_input.model_dump(),
             normalized_input=meeting_input.model_dump(),
             ai_output=normalized_output,
-            human_review_status="pending",
+            human_review_status="needs_review",
             delivery_status="stored",
         )
 

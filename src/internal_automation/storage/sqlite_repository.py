@@ -49,6 +49,26 @@ TABLE_SCHEMAS = {
     """,
 }
 
+CANONICAL_HUMAN_REVIEW_STATUSES = frozenset(
+    {
+        "needs_review",
+        "auto_ok",
+        "reviewed_ok",
+        "rejected",
+    }
+)
+CANONICAL_DELIVERY_STATUSES = frozenset(
+    {
+        "not_applicable",
+        "pending_draft",
+        "draft_created",
+        "draft_sent",
+        "stored",
+        "delivered",
+    }
+)
+PENDING_REVIEW_STATUS = "needs_review"
+
 
 class SQLiteRepository(AutomationRepository):
     def __init__(self, database_url: str) -> None:
@@ -75,6 +95,8 @@ class SQLiteRepository(AutomationRepository):
         human_review_status: str,
         delivery_status: str,
     ) -> int:
+        human_review_status = _normalize_and_validate_human_review_status(human_review_status)
+        delivery_status = _normalize_and_validate_delivery_status(delivery_status)
         if external_id is not None:
             existing_id = self._find_id_by_external_id(table="mail_triage_results", external_id=external_id)
             if existing_id is not None:
@@ -99,6 +121,8 @@ class SQLiteRepository(AutomationRepository):
         human_review_status: str,
         delivery_status: str,
     ) -> int:
+        human_review_status = _normalize_and_validate_human_review_status(human_review_status)
+        delivery_status = _normalize_and_validate_delivery_status(delivery_status)
         return self._insert(
             table="meeting_summaries",
             external_id=external_id,
@@ -119,6 +143,8 @@ class SQLiteRepository(AutomationRepository):
         human_review_status: str,
         delivery_status: str,
     ) -> int:
+        human_review_status = _normalize_and_validate_human_review_status(human_review_status)
+        delivery_status = _normalize_and_validate_delivery_status(delivery_status)
         if external_id is not None:
             existing_id = self._find_id_by_external_id(table="daily_digests", external_id=external_id)
             if existing_id is not None:
@@ -152,9 +178,10 @@ class SQLiteRepository(AutomationRepository):
                 """
                 SELECT id, external_id, created_at, human_review_status, delivery_status
                 FROM mail_triage_results
-                WHERE human_review_status != 'auto_ok'
+                WHERE human_review_status = ?
                 ORDER BY created_at ASC
-                """
+                """,
+                (PENDING_REVIEW_STATUS,),
             )
             rows = cursor.fetchall()
 
@@ -178,6 +205,10 @@ class SQLiteRepository(AutomationRepository):
     ) -> dict:
         if human_review_status is None and delivery_status is None:
             raise ValueError("Either human_review_status or delivery_status must be provided")
+        if human_review_status is not None:
+            human_review_status = _normalize_and_validate_human_review_status(human_review_status)
+        if delivery_status is not None:
+            delivery_status = _normalize_and_validate_delivery_status(delivery_status)
 
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         with self._connect() as conn:
@@ -362,3 +393,17 @@ def _sqlite_path_from_url(database_url: str) -> Path:
         raise ValueError("DATABASE_URL must start with sqlite:///")
     raw = database_url.replace("sqlite:///", "", 1)
     return Path(raw).expanduser().resolve()
+
+
+def _normalize_and_validate_human_review_status(status: str) -> str:
+    if status not in CANONICAL_HUMAN_REVIEW_STATUSES:
+        allowed = ", ".join(sorted(CANONICAL_HUMAN_REVIEW_STATUSES))
+        raise ValueError(f"Invalid human_review_status: {status!r}. Allowed values: {allowed}")
+    return status
+
+
+def _normalize_and_validate_delivery_status(status: str) -> str:
+    if status not in CANONICAL_DELIVERY_STATUSES:
+        allowed = ", ".join(sorted(CANONICAL_DELIVERY_STATUSES))
+        raise ValueError(f"Invalid delivery_status: {status!r}. Allowed values: {allowed}")
+    return status
