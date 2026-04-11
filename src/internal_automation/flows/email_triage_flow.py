@@ -111,7 +111,7 @@ class EmailTriageFlow:
                 )
 
                 review_status = "needs_review" if triage_output.needs_human_review else "auto_ok"
-                delivery_status = "dry_run_skipped" if dry_run else "pending_draft"
+                delivery_status = "not_applicable" if dry_run else "pending_draft"
 
                 record_id = self._repository.save_mail_triage(
                     external_id=normalized_message.gmail_message_id,

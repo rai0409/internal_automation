@@ -17,7 +17,7 @@ def test_daily_digest_flow_structured_output(tmp_path) -> None:
         raw_input={"subject": "予約変更"},
         normalized_input={"subject": "予約変更"},
         ai_output={"category": "booking_change_cancel"},
-        human_review_status="pending",
+        human_review_status="needs_review",
         delivery_status="stored",
     )
     repo.save_meeting_summary(
@@ -25,7 +25,7 @@ def test_daily_digest_flow_structured_output(tmp_path) -> None:
         raw_input={"title": "週次"},
         normalized_input={"title": "週次"},
         ai_output={"summary": "要約"},
-        human_review_status="pending",
+        human_review_status="needs_review",
         delivery_status="stored",
     )
 
@@ -65,7 +65,7 @@ def test_daily_digest_flow_populates_open_questions_from_meetings(tmp_path) -> N
             "summary": "要約1",
             "open_questions": ["仕様確定日", "担当アサイン"],
         },
-        human_review_status="pending",
+        human_review_status="needs_review",
         delivery_status="stored",
     )
     repo.save_meeting_summary(
@@ -76,7 +76,7 @@ def test_daily_digest_flow_populates_open_questions_from_meetings(tmp_path) -> N
             "summary": "要約2",
             "open_questions": ["担当アサイン", "リリース判定条件"],
         },
-        human_review_status="pending",
+        human_review_status="needs_review",
         delivery_status="stored",
     )
 
