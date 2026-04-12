@@ -90,8 +90,17 @@ def test_review_flow_list_pending(monkeypatch, capsys, tmp_path) -> None:
     assert exit_code == 0
     assert output["flow"] == "review"
     assert output["action"] == "list-pending"
+    assert output["target"] == "mail"
+    assert output["pending_count"] == 1
     assert len(output["records"]) == 1
     assert output["records"][0]["id"] == pending_id
+    assert list(output["records"][0].keys()) == [
+        "id",
+        "external_id",
+        "human_review_status",
+        "delivery_status",
+        "created_at",
+    ]
 
 
 def test_review_flow_update_status(monkeypatch, capsys, tmp_path) -> None:
@@ -124,6 +133,7 @@ def test_review_flow_update_status(monkeypatch, capsys, tmp_path) -> None:
     assert exit_code == 0
     assert output["flow"] == "review"
     assert output["action"] == "update-status"
+    assert output["target"] == "mail"
     assert output["success"] is True
     assert output["record_id"] == record_id
     assert output["updated_fields"]["human_review_status"] == "auto_ok"
@@ -149,6 +159,8 @@ def test_review_flow_list_pending_for_meeting_target(monkeypatch, capsys, tmp_pa
     assert exit_code == 0
     assert output["flow"] == "review"
     assert output["action"] == "list-pending"
+    assert output["target"] == "meeting"
+    assert output["pending_count"] == 1
     assert len(output["records"]) == 1
     assert output["records"][0]["id"] == pending_id
 
@@ -183,6 +195,7 @@ def test_review_flow_update_status_for_meeting_target(monkeypatch, capsys, tmp_p
     assert exit_code == 0
     assert output["flow"] == "review"
     assert output["action"] == "update-status"
+    assert output["target"] == "meeting"
     assert output["success"] is True
     assert output["record_id"] == record_id
     assert output["updated_fields"]["human_review_status"] == "reviewed_ok"
@@ -207,6 +220,8 @@ def test_review_flow_list_pending_for_digest_target(monkeypatch, capsys, tmp_pat
     assert exit_code == 0
     assert output["flow"] == "review"
     assert output["action"] == "list-pending"
+    assert output["target"] == "digest"
+    assert output["pending_count"] == 1
     assert len(output["records"]) == 1
     assert output["records"][0]["id"] == pending_id
 
@@ -241,6 +256,7 @@ def test_review_flow_update_status_for_digest_target(monkeypatch, capsys, tmp_pa
     assert exit_code == 0
     assert output["flow"] == "review"
     assert output["action"] == "update-status"
+    assert output["target"] == "digest"
     assert output["success"] is True
     assert output["record_id"] == record_id
     assert output["updated_fields"]["delivery_status"] == "delivered"
@@ -248,3 +264,64 @@ def test_review_flow_update_status_for_digest_target(monkeypatch, capsys, tmp_pa
     assert pending_records[0]["id"] == record_id
     assert pending_records[0]["human_review_status"] == "needs_review"
     assert pending_records[0]["delivery_status"] == "delivered"
+
+
+def test_review_flow_update_status_invalid_human_review_status_message(monkeypatch, capsys, tmp_path) -> None:
+    settings = _settings(tmp_path)
+    repo = SQLiteRepository(settings.database_url)
+    record_id = _seed_mail_triage(repo, external_id="msg-invalid-status", human_review_status="needs_review")
+
+    monkeypatch.setattr("internal_automation.main.get_settings", lambda: settings)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "prog",
+            "--flow",
+            "review",
+            "--action",
+            "update-status",
+            "--target",
+            "mail",
+            "--record-id",
+            str(record_id),
+            "--human-review-status",
+            "bad_status",
+        ],
+    )
+
+    exit_code = main()
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 1
+    assert (
+        output["error"]
+        == "Invalid value for --human-review-status: 'bad_status'. Allowed values: auto_ok, needs_review, rejected, reviewed_ok."
+    )
+
+
+def test_review_flow_update_status_missing_record_message(monkeypatch, capsys, tmp_path) -> None:
+    settings = _settings(tmp_path)
+
+    monkeypatch.setattr("internal_automation.main.get_settings", lambda: settings)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "prog",
+            "--flow",
+            "review",
+            "--action",
+            "update-status",
+            "--target",
+            "mail",
+            "--record-id",
+            "9999",
+            "--delivery-status",
+            "draft_sent",
+        ],
+    )
+
+    exit_code = main()
+    output = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 1
+    assert output["error"] == "Review record not found for target='mail' and --record-id=9999."
