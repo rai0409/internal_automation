@@ -56,7 +56,35 @@ class AutomationRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def list_pending_meeting_summaries_for_review(self) -> list[dict]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_pending_daily_digests_for_review(self) -> list[dict]:
+        raise NotImplementedError
+
+    @abstractmethod
     def update_mail_triage_review_status(
+        self,
+        *,
+        record_id: int,
+        human_review_status: str | None = None,
+        delivery_status: str | None = None,
+    ) -> dict:
+        raise NotImplementedError
+
+    @abstractmethod
+    def update_meeting_summary_review_status(
+        self,
+        *,
+        record_id: int,
+        human_review_status: str | None = None,
+        delivery_status: str | None = None,
+    ) -> dict:
+        raise NotImplementedError
+
+    @abstractmethod
+    def update_daily_digest_review_status(
         self,
         *,
         record_id: int,

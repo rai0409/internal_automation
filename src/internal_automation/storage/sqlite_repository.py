@@ -173,11 +173,62 @@ class SQLiteRepository(AutomationRepository):
         return self._list_by_date("meeting_summaries", date_yyyy_mm_dd)
 
     def list_pending_mail_triage_for_review(self) -> list[dict]:
+        return self._list_pending_for_review("mail_triage_results")
+
+    def list_pending_meeting_summaries_for_review(self) -> list[dict]:
+        return self._list_pending_for_review("meeting_summaries")
+
+    def list_pending_daily_digests_for_review(self) -> list[dict]:
+        return self._list_pending_for_review("daily_digests")
+
+    def update_mail_triage_review_status(
+        self,
+        *,
+        record_id: int,
+        human_review_status: str | None = None,
+        delivery_status: str | None = None,
+    ) -> dict:
+        return self._update_review_status(
+            table="mail_triage_results",
+            record_id=record_id,
+            human_review_status=human_review_status,
+            delivery_status=delivery_status,
+        )
+
+    def update_meeting_summary_review_status(
+        self,
+        *,
+        record_id: int,
+        human_review_status: str | None = None,
+        delivery_status: str | None = None,
+    ) -> dict:
+        return self._update_review_status(
+            table="meeting_summaries",
+            record_id=record_id,
+            human_review_status=human_review_status,
+            delivery_status=delivery_status,
+        )
+
+    def update_daily_digest_review_status(
+        self,
+        *,
+        record_id: int,
+        human_review_status: str | None = None,
+        delivery_status: str | None = None,
+    ) -> dict:
+        return self._update_review_status(
+            table="daily_digests",
+            record_id=record_id,
+            human_review_status=human_review_status,
+            delivery_status=delivery_status,
+        )
+
+    def _list_pending_for_review(self, table: str) -> list[dict]:
         with self._connect() as conn:
             cursor = conn.execute(
-                """
+                f"""
                 SELECT id, external_id, created_at, human_review_status, delivery_status
-                FROM mail_triage_results
+                FROM {table}
                 WHERE human_review_status = ?
                 ORDER BY created_at ASC
                 """,
@@ -196,9 +247,10 @@ class SQLiteRepository(AutomationRepository):
             for row in rows
         ]
 
-    def update_mail_triage_review_status(
+    def _update_review_status(
         self,
         *,
+        table: str,
         record_id: int,
         human_review_status: str | None = None,
         delivery_status: str | None = None,
@@ -213,15 +265,15 @@ class SQLiteRepository(AutomationRepository):
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         with self._connect() as conn:
             existing = conn.execute(
-                """
+                f"""
                 SELECT id, human_review_status, delivery_status
-                FROM mail_triage_results
+                FROM {table}
                 WHERE id = ?
                 """,
                 (record_id,),
             ).fetchone()
             if existing is None:
-                raise ValueError(f"mail_triage_results record not found: id={record_id}")
+                raise ValueError(f"{table} record not found: id={record_id}")
 
             fields: list[str] = []
             values: list[object] = []
@@ -237,7 +289,7 @@ class SQLiteRepository(AutomationRepository):
 
             conn.execute(
                 f"""
-                UPDATE mail_triage_results
+                UPDATE {table}
                 SET {", ".join(fields)}
                 WHERE id = ?
                 """,
@@ -246,16 +298,16 @@ class SQLiteRepository(AutomationRepository):
             conn.commit()
 
             updated = conn.execute(
-                """
+                f"""
                 SELECT human_review_status, delivery_status
-                FROM mail_triage_results
+                FROM {table}
                 WHERE id = ?
                 """,
                 (record_id,),
             ).fetchone()
 
         if updated is None:
-            raise ValueError(f"mail_triage_results record not found after update: id={record_id}")
+            raise ValueError(f"{table} record not found after update: id={record_id}")
         return {
             "human_review_status": updated[0],
             "delivery_status": updated[1],
