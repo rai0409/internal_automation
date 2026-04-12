@@ -23,6 +23,40 @@ def _seed_mail_triage(
     )
 
 
+def _seed_meeting_summary(
+    repo: SQLiteRepository,
+    *,
+    human_review_status: str,
+    delivery_status: str,
+    external_id: str = "meeting",
+) -> int:
+    return repo.save_meeting_summary(
+        external_id=external_id,
+        raw_input={"title": "週次"},
+        normalized_input={"title": "週次"},
+        ai_output={"summary": "要約"},
+        human_review_status=human_review_status,
+        delivery_status=delivery_status,
+    )
+
+
+def _seed_daily_digest(
+    repo: SQLiteRepository,
+    *,
+    human_review_status: str,
+    delivery_status: str,
+    external_id: str,
+) -> int:
+    return repo.save_daily_digest(
+        external_id=external_id,
+        raw_input={"date": external_id},
+        normalized_input={"date": external_id},
+        ai_output={"top_highlights": ["h1"]},
+        human_review_status=human_review_status,
+        delivery_status=delivery_status,
+    )
+
+
 def test_list_pending_mail_triage_for_review(tmp_path) -> None:
     repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
     pending_id = _seed_mail_triage(
@@ -145,6 +179,150 @@ def test_save_mail_triage_with_none_external_id_still_inserts(tmp_path) -> None:
     with repo._connect() as conn:
         count = conn.execute("SELECT COUNT(*) FROM mail_triage_results").fetchone()[0]
     assert count == 2
+
+
+def test_list_pending_meeting_summaries_for_review(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    pending_id = _seed_meeting_summary(
+        repo,
+        external_id="meeting-needs-review",
+        human_review_status="needs_review",
+        delivery_status="stored",
+    )
+    _seed_meeting_summary(
+        repo,
+        external_id="meeting-auto-ok",
+        human_review_status="auto_ok",
+        delivery_status="stored",
+    )
+    _seed_meeting_summary(
+        repo,
+        external_id="meeting-reviewed-ok",
+        human_review_status="reviewed_ok",
+        delivery_status="stored",
+    )
+    _seed_meeting_summary(
+        repo,
+        external_id="meeting-rejected",
+        human_review_status="rejected",
+        delivery_status="stored",
+    )
+
+    records = repo.list_pending_meeting_summaries_for_review()
+
+    assert len(records) == 1
+    assert records[0]["id"] == pending_id
+    assert records[0]["human_review_status"] == "needs_review"
+
+
+def test_update_meeting_summary_review_status_updates_fields(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    record_id = _seed_meeting_summary(
+        repo,
+        external_id="meeting-update",
+        human_review_status="needs_review",
+        delivery_status="stored",
+    )
+
+    updated_human = repo.update_meeting_summary_review_status(record_id=record_id, human_review_status="reviewed_ok")
+    updated_delivery = repo.update_meeting_summary_review_status(record_id=record_id, delivery_status="delivered")
+    updated_both = repo.update_meeting_summary_review_status(
+        record_id=record_id,
+        human_review_status="auto_ok",
+        delivery_status="stored",
+    )
+
+    assert updated_human["human_review_status"] == "reviewed_ok"
+    assert updated_delivery["delivery_status"] == "delivered"
+    assert updated_both["human_review_status"] == "auto_ok"
+    assert updated_both["delivery_status"] == "stored"
+
+
+def test_update_meeting_summary_review_status_raises_for_invalid_status(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    record_id = _seed_meeting_summary(
+        repo,
+        external_id="meeting-invalid",
+        human_review_status="needs_review",
+        delivery_status="stored",
+    )
+
+    with pytest.raises(ValueError):
+        repo.update_meeting_summary_review_status(record_id=record_id, human_review_status="invalid_status")
+    with pytest.raises(ValueError):
+        repo.update_meeting_summary_review_status(record_id=record_id, delivery_status="invalid_status")
+
+
+def test_list_pending_daily_digests_for_review(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    pending_id = _seed_daily_digest(
+        repo,
+        external_id="2026-04-11",
+        human_review_status="needs_review",
+        delivery_status="stored",
+    )
+    _seed_daily_digest(
+        repo,
+        external_id="2026-04-12",
+        human_review_status="auto_ok",
+        delivery_status="stored",
+    )
+    _seed_daily_digest(
+        repo,
+        external_id="2026-04-13",
+        human_review_status="reviewed_ok",
+        delivery_status="stored",
+    )
+    _seed_daily_digest(
+        repo,
+        external_id="2026-04-14",
+        human_review_status="rejected",
+        delivery_status="stored",
+    )
+
+    records = repo.list_pending_daily_digests_for_review()
+
+    assert len(records) == 1
+    assert records[0]["id"] == pending_id
+    assert records[0]["human_review_status"] == "needs_review"
+
+
+def test_update_daily_digest_review_status_updates_fields(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    record_id = _seed_daily_digest(
+        repo,
+        external_id="2026-04-15",
+        human_review_status="needs_review",
+        delivery_status="stored",
+    )
+
+    updated_human = repo.update_daily_digest_review_status(record_id=record_id, human_review_status="reviewed_ok")
+    updated_delivery = repo.update_daily_digest_review_status(record_id=record_id, delivery_status="delivered")
+    updated_both = repo.update_daily_digest_review_status(
+        record_id=record_id,
+        human_review_status="auto_ok",
+        delivery_status="stored",
+    )
+
+    assert updated_human["human_review_status"] == "reviewed_ok"
+    assert updated_delivery["delivery_status"] == "delivered"
+    assert updated_both["human_review_status"] == "auto_ok"
+    assert updated_both["delivery_status"] == "stored"
+
+
+def test_update_daily_digest_review_status_raises_for_invalid_status(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    record_id = _seed_daily_digest(
+        repo,
+        external_id="2026-04-16",
+        human_review_status="needs_review",
+        delivery_status="stored",
+    )
+
+    with pytest.raises(ValueError):
+        repo.update_daily_digest_review_status(record_id=record_id, human_review_status="invalid_status")
+    with pytest.raises(ValueError):
+        repo.update_daily_digest_review_status(record_id=record_id, delivery_status="invalid_status")
 
 
 def test_save_daily_digest_upserts_by_external_id_and_preserves_created_at(tmp_path) -> None:

@@ -50,11 +50,14 @@ Aggregates saved triage results and meeting summaries by date to produce:
 - open questions collected from meeting summaries
 
 ### 4. Review workflow
-Supports human-in-the-loop follow-up on saved email triage records.
+Supports human-in-the-loop follow-up on saved records across:
+- mail triage
+- meeting summaries
+- daily digests
 
 Current review CLI supports:
 - listing pending review records
-- updating review / delivery status for saved mail triage results
+- updating review / delivery status for saved records
 
 ## Example workflow
 
@@ -81,6 +84,14 @@ Review
 List pending review records:
 
 uv run python -m internal_automation.main --flow review --action list-pending
+
+List pending review records for meeting summaries:
+
+uv run python -m internal_automation.main --flow review --target meeting --action list-pending
+
+List pending review records for daily digests:
+
+uv run python -m internal_automation.main --flow review --target digest --action list-pending
 
 Update status for a saved triage record:
 
@@ -120,7 +131,7 @@ This is not a full scheduling engine. It is a practical reply-support mechanism 
 
 Review workflow details
 
-Saved email triage records include workflow state fields such as:
+Saved reviewable records include workflow state fields such as:
 
 human_review_status
 delivery_status
@@ -142,13 +153,11 @@ Canonical delivery_status values (current contract):
 Pending review rule (current contract):
 - list-pending returns records where `human_review_status == "needs_review"` only.
 
-The current review workflow focuses on mail_triage_results first.
+Review target selection (current contract):
+- `--target` supports `mail`, `meeting`, and `digest`.
+- when `--target` is omitted, it defaults to `mail`.
 
-This keeps the implementation narrow and operationally useful before expanding review tooling to:
-
-meeting summaries
-daily digests
-richer approval/export workflows
+This keeps the implementation narrow and operationally useful while leaving richer approval/export workflows for future increments.
 Storage
 
 The project currently uses SQLite for local persistence.

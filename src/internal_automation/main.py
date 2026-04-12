@@ -73,9 +73,17 @@ def main() -> int:
 def _run_review_flow(*, repository: SQLiteRepository, args: argparse.Namespace) -> dict:
     if not args.action:
         raise ValueError("--flow review requires --action")
+    target = args.target or "mail"
 
     if args.action == "list-pending":
-        records = repository.list_pending_mail_triage_for_review()
+        if target == "mail":
+            records = repository.list_pending_mail_triage_for_review()
+        elif target == "meeting":
+            records = repository.list_pending_meeting_summaries_for_review()
+        elif target == "digest":
+            records = repository.list_pending_daily_digests_for_review()
+        else:
+            raise ValueError(f"Unsupported review target: {target}")
         return {
             "flow": "review",
             "action": "list-pending",
@@ -85,11 +93,26 @@ def _run_review_flow(*, repository: SQLiteRepository, args: argparse.Namespace) 
     if args.action == "update-status":
         if args.record_id is None:
             raise ValueError("--action update-status requires --record-id")
-        updated_fields = repository.update_mail_triage_review_status(
-            record_id=args.record_id,
-            human_review_status=args.human_review_status,
-            delivery_status=args.delivery_status,
-        )
+        if target == "mail":
+            updated_fields = repository.update_mail_triage_review_status(
+                record_id=args.record_id,
+                human_review_status=args.human_review_status,
+                delivery_status=args.delivery_status,
+            )
+        elif target == "meeting":
+            updated_fields = repository.update_meeting_summary_review_status(
+                record_id=args.record_id,
+                human_review_status=args.human_review_status,
+                delivery_status=args.delivery_status,
+            )
+        elif target == "digest":
+            updated_fields = repository.update_daily_digest_review_status(
+                record_id=args.record_id,
+                human_review_status=args.human_review_status,
+                delivery_status=args.delivery_status,
+            )
+        else:
+            raise ValueError(f"Unsupported review target: {target}")
         return {
             "flow": "review",
             "action": "update-status",
@@ -109,6 +132,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--input", type=str)
     parser.add_argument("--date", type=str)
     parser.add_argument("--action", choices=["list-pending", "update-status"])
+    parser.add_argument("--target", choices=["mail", "meeting", "digest"], default="mail")
     parser.add_argument("--record-id", type=int)
     parser.add_argument("--human-review-status", type=str)
     parser.add_argument("--delivery-status", type=str)
