@@ -110,7 +110,9 @@ class EmailTriageFlow:
                     audit_payload=audit_payload,
                 )
 
+                # Review state and delivery state are orthogonal.
                 review_status = "needs_review" if triage_output.needs_human_review else "auto_ok"
+                # Dry-run detail is tracked in audit_payload; delivery status remains canonical.
                 delivery_status = "not_applicable" if dry_run else "pending_draft"
 
                 record_id = self._repository.save_mail_triage(
