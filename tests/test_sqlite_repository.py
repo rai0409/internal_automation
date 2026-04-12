@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import pytest
 
-from internal_automation.storage.sqlite_repository import SQLiteRepository
+from internal_automation.storage.sqlite_repository import (
+    CANONICAL_DELIVERY_STATUSES,
+    CANONICAL_HUMAN_REVIEW_STATUSES,
+    PENDING_REVIEW_STATUS,
+    SQLiteRepository,
+)
 
 
 def _seed_mail_triage(
@@ -178,6 +183,77 @@ def test_save_mail_triage_with_none_external_id_still_inserts(tmp_path) -> None:
     assert second_id != first_id
     with repo._connect() as conn:
         count = conn.execute("SELECT COUNT(*) FROM mail_triage_results").fetchone()[0]
+    assert count == 2
+
+
+def test_save_mail_triage_with_blank_external_id_treated_as_none(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    first_id = _seed_mail_triage(
+        repo,
+        external_id="   ",
+        human_review_status="needs_review",
+        delivery_status="pending_draft",
+    )
+    second_id = _seed_mail_triage(
+        repo,
+        external_id="",
+        human_review_status="needs_review",
+        delivery_status="pending_draft",
+    )
+
+    assert second_id != first_id
+    with repo._connect() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM mail_triage_results").fetchone()[0]
+        null_external_id_count = conn.execute(
+            "SELECT COUNT(*) FROM mail_triage_results WHERE external_id IS NULL"
+        ).fetchone()[0]
+    assert count == 2
+    assert null_external_id_count == 2
+
+
+def test_save_daily_digest_with_blank_external_id_treated_as_none(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    first_id = _seed_daily_digest(
+        repo,
+        external_id="   ",
+        human_review_status="needs_review",
+        delivery_status="stored",
+    )
+    second_id = _seed_daily_digest(
+        repo,
+        external_id="",
+        human_review_status="reviewed_ok",
+        delivery_status="delivered",
+    )
+
+    assert second_id != first_id
+    with repo._connect() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM daily_digests").fetchone()[0]
+        null_external_id_count = conn.execute(
+            "SELECT COUNT(*) FROM daily_digests WHERE external_id IS NULL"
+        ).fetchone()[0]
+    assert count == 2
+    assert null_external_id_count == 2
+
+
+def test_save_meeting_summary_with_same_external_id_is_append_only(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    first_id = _seed_meeting_summary(
+        repo,
+        external_id="meeting-dup",
+        human_review_status="needs_review",
+        delivery_status="stored",
+    )
+    second_id = _seed_meeting_summary(
+        repo,
+        external_id="meeting-dup",
+        human_review_status="auto_ok",
+        delivery_status="stored",
+    )
+
+    assert second_id != first_id
+    with repo._connect() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM meeting_summaries WHERE external_id = 'meeting-dup'").fetchone()[0]
     assert count == 2
 
 
@@ -475,3 +551,27 @@ def test_update_mail_triage_review_status_rejects_legacy_alias_statuses(tmp_path
         repo.update_mail_triage_review_status(record_id=record_id, human_review_status="reviewed")
     with pytest.raises(ValueError):
         repo.update_mail_triage_review_status(record_id=record_id, delivery_status="sent")
+
+
+def test_internal_table_guard_rejects_unknown_table_name(tmp_path) -> None:
+    repo = SQLiteRepository(f"sqlite:///{tmp_path}/repo.db")
+    with pytest.raises(ValueError):
+        repo._list_by_date("unknown_table", "2026-04-11")
+
+
+def test_canonical_status_vocabularies_and_pending_rule_are_unchanged() -> None:
+    assert CANONICAL_HUMAN_REVIEW_STATUSES == {
+        "needs_review",
+        "auto_ok",
+        "reviewed_ok",
+        "rejected",
+    }
+    assert CANONICAL_DELIVERY_STATUSES == {
+        "not_applicable",
+        "pending_draft",
+        "draft_created",
+        "draft_sent",
+        "stored",
+        "delivered",
+    }
+    assert PENDING_REVIEW_STATUS == "needs_review"

@@ -49,25 +49,42 @@ TABLE_SCHEMAS = {
     """,
 }
 
+# Status semantics are intentionally explicit and shared across tables:
+# - human_review_status answers "is human approval still required?"
+# - delivery_status answers "what is the delivery progression state?"
+# These are orthogonal dimensions and must not be conflated.
+# Dry-run details belong to flow/audit payloads, not to status vocabulary.
 CANONICAL_HUMAN_REVIEW_STATUSES = frozenset(
     {
+        # Human review is still required.
         "needs_review",
+        # System judged the item safe without human review.
         "auto_ok",
+        # Human explicitly reviewed and approved.
         "reviewed_ok",
+        # Human explicitly rejected / did not approve.
         "rejected",
     }
 )
 CANONICAL_DELIVERY_STATUSES = frozenset(
     {
+        # No delivery action is relevant for this state/record.
         "not_applicable",
+        # Delivery preparation is expected, but no draft exists yet.
         "pending_draft",
+        # A draft exists but has not been sent.
         "draft_created",
+        # A draft/outbound message has been sent.
         "draft_sent",
+        # Persisted only; no delivery action has occurred yet.
         "stored",
+        # Final delivery has completed for the applicable workflow.
         "delivered",
     }
 )
+# Pending review semantics are exact and intentionally narrow.
 PENDING_REVIEW_STATUS = "needs_review"
+ALLOWED_TABLES = frozenset(TABLE_SCHEMAS.keys())
 
 
 class SQLiteRepository(AutomationRepository):
@@ -95,9 +112,11 @@ class SQLiteRepository(AutomationRepository):
         human_review_status: str,
         delivery_status: str,
     ) -> int:
+        external_id = _normalize_external_id(external_id)
         human_review_status = _normalize_and_validate_human_review_status(human_review_status)
         delivery_status = _normalize_and_validate_delivery_status(delivery_status)
         if external_id is not None:
+            # mail_triage_results: idempotent by external_id (reuse existing row, no overwrite).
             existing_id = self._find_id_by_external_id(table="mail_triage_results", external_id=external_id)
             if existing_id is not None:
                 return existing_id
@@ -121,8 +140,10 @@ class SQLiteRepository(AutomationRepository):
         human_review_status: str,
         delivery_status: str,
     ) -> int:
+        external_id = _normalize_external_id(external_id)
         human_review_status = _normalize_and_validate_human_review_status(human_review_status)
         delivery_status = _normalize_and_validate_delivery_status(delivery_status)
+        # meeting_summaries: append-only even when external_id matches.
         return self._insert(
             table="meeting_summaries",
             external_id=external_id,
@@ -143,9 +164,11 @@ class SQLiteRepository(AutomationRepository):
         human_review_status: str,
         delivery_status: str,
     ) -> int:
+        external_id = _normalize_external_id(external_id)
         human_review_status = _normalize_and_validate_human_review_status(human_review_status)
         delivery_status = _normalize_and_validate_delivery_status(delivery_status)
         if external_id is not None:
+            # daily_digests: upsert by external_id (update existing row, preserve id/created_at).
             existing_id = self._find_id_by_external_id(table="daily_digests", external_id=external_id)
             if existing_id is not None:
                 return self._update_daily_digest_existing_row(
@@ -224,6 +247,7 @@ class SQLiteRepository(AutomationRepository):
         )
 
     def _list_pending_for_review(self, table: str) -> list[dict]:
+        _validate_table_name(table)
         with self._connect() as conn:
             cursor = conn.execute(
                 f"""
@@ -255,6 +279,7 @@ class SQLiteRepository(AutomationRepository):
         human_review_status: str | None = None,
         delivery_status: str | None = None,
     ) -> dict:
+        _validate_table_name(table)
         if human_review_status is None and delivery_status is None:
             raise ValueError("Either human_review_status or delivery_status must be provided")
         if human_review_status is not None:
@@ -314,6 +339,7 @@ class SQLiteRepository(AutomationRepository):
         }
 
     def _find_id_by_external_id(self, *, table: str, external_id: str) -> int | None:
+        _validate_table_name(table)
         with self._connect() as conn:
             row = conn.execute(
                 f"""
@@ -339,6 +365,7 @@ class SQLiteRepository(AutomationRepository):
         human_review_status: str,
         delivery_status: str,
     ) -> int:
+        # Persistence behavior (upsert) does not alter status semantics themselves.
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         with self._connect() as conn:
             existing = conn.execute(
@@ -387,6 +414,7 @@ class SQLiteRepository(AutomationRepository):
         human_review_status: str,
         delivery_status: str,
     ) -> int:
+        _validate_table_name(table)
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         with self._connect() as conn:
             cursor = conn.execute(
@@ -410,6 +438,7 @@ class SQLiteRepository(AutomationRepository):
             return int(cursor.lastrowid)
 
     def _list_by_date(self, table: str, date_yyyy_mm_dd: str) -> list[dict]:
+        _validate_table_name(table)
         with self._connect() as conn:
             cursor = conn.execute(
                 f"""
@@ -459,3 +488,18 @@ def _normalize_and_validate_delivery_status(status: str) -> str:
         allowed = ", ".join(sorted(CANONICAL_DELIVERY_STATUSES))
         raise ValueError(f"Invalid delivery_status: {status!r}. Allowed values: {allowed}")
     return status
+
+
+def _normalize_external_id(external_id: str | None) -> str | None:
+    if external_id is None:
+        return None
+    normalized = external_id.strip()
+    if normalized == "":
+        return None
+    return normalized
+
+
+def _validate_table_name(table: str) -> None:
+    if table not in ALLOWED_TABLES:
+        allowed = ", ".join(sorted(ALLOWED_TABLES))
+        raise ValueError(f"Unsupported table name: {table!r}. Allowed values: {allowed}")

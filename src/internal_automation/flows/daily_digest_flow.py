@@ -35,6 +35,7 @@ class DailyDigestFlow:
             normalized_input=digest_input.model_dump(),
             ai_output=normalized_output,
             human_review_status="needs_review",
+            # Stored record state; no outbound delivery action is performed in this flow.
             delivery_status="stored",
         )
 
