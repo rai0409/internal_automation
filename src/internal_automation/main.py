@@ -16,10 +16,16 @@ from internal_automation.flows.meeting_summary_flow import MeetingSummaryFlow
 from internal_automation.integrations.gcal_client import GoogleCalendarClient
 from internal_automation.integrations.gmail_client import GoogleGmailClient
 from internal_automation.llm.crewai_executor import CrewAIExecutor
-from internal_automation.storage.sqlite_repository import SQLiteRepository
+from internal_automation.storage.sqlite_repository import (
+    CANONICAL_DELIVERY_STATUSES,
+    CANONICAL_HUMAN_REVIEW_STATUSES,
+    SQLiteRepository,
+)
 from internal_automation.tools.meeting_tools import load_meeting_input
 
 logger = logging.getLogger(__name__)
+REVIEW_ACTIONS = ("list-pending", "update-status")
+REVIEW_TARGETS = ("mail", "meeting", "digest")
 
 
 def main() -> int:
@@ -72,56 +78,128 @@ def main() -> int:
 
 def _run_review_flow(*, repository: SQLiteRepository, args: argparse.Namespace) -> dict:
     if not args.action:
-        raise ValueError("--flow review requires --action")
+        allowed_actions = ", ".join(REVIEW_ACTIONS)
+        raise ValueError(f"Missing --action for --flow review. Allowed values: {allowed_actions}.")
     target = args.target or "mail"
 
     if args.action == "list-pending":
-        if target == "mail":
-            records = repository.list_pending_mail_triage_for_review()
-        elif target == "meeting":
-            records = repository.list_pending_meeting_summaries_for_review()
-        elif target == "digest":
-            records = repository.list_pending_daily_digests_for_review()
-        else:
-            raise ValueError(f"Unsupported review target: {target}")
+        records = _list_pending_records_for_target(repository=repository, target=target)
         return {
             "flow": "review",
             "action": "list-pending",
-            "records": records,
+            "target": target,
+            "pending_count": len(records),
+            "records": [_format_pending_record(record) for record in records],
         }
 
     if args.action == "update-status":
         if args.record_id is None:
-            raise ValueError("--action update-status requires --record-id")
-        if target == "mail":
-            updated_fields = repository.update_mail_triage_review_status(
+            raise ValueError("Missing --record-id for --action update-status.")
+        try:
+            updated_fields = _update_status_for_target(
+                repository=repository,
+                target=target,
                 record_id=args.record_id,
                 human_review_status=args.human_review_status,
                 delivery_status=args.delivery_status,
             )
-        elif target == "meeting":
-            updated_fields = repository.update_meeting_summary_review_status(
-                record_id=args.record_id,
-                human_review_status=args.human_review_status,
-                delivery_status=args.delivery_status,
-            )
-        elif target == "digest":
-            updated_fields = repository.update_daily_digest_review_status(
-                record_id=args.record_id,
-                human_review_status=args.human_review_status,
-                delivery_status=args.delivery_status,
-            )
-        else:
-            raise ValueError(f"Unsupported review target: {target}")
+        except ValueError as exc:
+            raise ValueError(
+                _format_update_status_error(
+                    error=exc,
+                    target=target,
+                    record_id=args.record_id,
+                    human_review_status=args.human_review_status,
+                    delivery_status=args.delivery_status,
+                )
+            ) from exc
         return {
             "flow": "review",
             "action": "update-status",
+            "target": target,
             "success": True,
             "record_id": args.record_id,
             "updated_fields": updated_fields,
         }
 
-    raise ValueError(f"Unsupported review action: {args.action}")
+    allowed_actions = ", ".join(REVIEW_ACTIONS)
+    raise ValueError(f"Invalid --action for --flow review: {args.action!r}. Allowed values: {allowed_actions}.")
+
+
+def _list_pending_records_for_target(*, repository: SQLiteRepository, target: str) -> list[dict]:
+    if target == "mail":
+        return repository.list_pending_mail_triage_for_review()
+    if target == "meeting":
+        return repository.list_pending_meeting_summaries_for_review()
+    if target == "digest":
+        return repository.list_pending_daily_digests_for_review()
+    allowed_targets = ", ".join(REVIEW_TARGETS)
+    raise ValueError(f"Invalid --target for review flow: {target!r}. Allowed values: {allowed_targets}.")
+
+
+def _update_status_for_target(
+    *,
+    repository: SQLiteRepository,
+    target: str,
+    record_id: int,
+    human_review_status: str | None,
+    delivery_status: str | None,
+) -> dict:
+    if target == "mail":
+        return repository.update_mail_triage_review_status(
+            record_id=record_id,
+            human_review_status=human_review_status,
+            delivery_status=delivery_status,
+        )
+    if target == "meeting":
+        return repository.update_meeting_summary_review_status(
+            record_id=record_id,
+            human_review_status=human_review_status,
+            delivery_status=delivery_status,
+        )
+    if target == "digest":
+        return repository.update_daily_digest_review_status(
+            record_id=record_id,
+            human_review_status=human_review_status,
+            delivery_status=delivery_status,
+        )
+    allowed_targets = ", ".join(REVIEW_TARGETS)
+    raise ValueError(f"Invalid --target for review flow: {target!r}. Allowed values: {allowed_targets}.")
+
+
+def _format_pending_record(record: dict) -> dict:
+    return {
+        "id": record.get("id"),
+        "external_id": record.get("external_id"),
+        "human_review_status": record.get("human_review_status"),
+        "delivery_status": record.get("delivery_status"),
+        "created_at": record.get("created_at"),
+    }
+
+
+def _format_update_status_error(
+    *,
+    error: ValueError,
+    target: str,
+    record_id: int,
+    human_review_status: str | None,
+    delivery_status: str | None,
+) -> str:
+    raw_message = str(error)
+    if raw_message.startswith("Invalid human_review_status:"):
+        allowed = ", ".join(sorted(CANONICAL_HUMAN_REVIEW_STATUSES))
+        return (
+            f"Invalid value for --human-review-status: {human_review_status!r}. "
+            f"Allowed values: {allowed}."
+        )
+    if raw_message.startswith("Invalid delivery_status:"):
+        allowed = ", ".join(sorted(CANONICAL_DELIVERY_STATUSES))
+        return f"Invalid value for --delivery-status: {delivery_status!r}. Allowed values: {allowed}."
+    if raw_message == "Either human_review_status or delivery_status must be provided":
+        return "No status update provided. Set --human-review-status and/or --delivery-status."
+    if "record not found" in raw_message:
+        return f"Review record not found for target={target!r} and --record-id={record_id}."
+    return raw_message
 
 
 def _parse_args() -> argparse.Namespace:
