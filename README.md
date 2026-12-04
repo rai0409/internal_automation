@@ -61,80 +61,112 @@ Current review CLI supports:
 
 ## Example workflow
 
-Unread email  
-→ deterministic rule signals  
-→ LLM triage  
-→ optional calendar slot generation  
-→ draft creation or suppression  
-→ structured persistence  
-→ human review  
+```text
+Unread email
+→ deterministic rule signals
+→ LLM triage
+→ optional calendar slot generation
+→ draft creation or suppression
+→ structured persistence
+→ human review
 → status update
+```
+
+## Quick start
+
+Install dependencies and run tests:
+
+```bash
+uv sync
+uv run pytest
+```
 
 ## Current CLI flows
 
 ### Email
+
 ```bash
 uv run python -m internal_automation.main --flow email --dry-run
-Meeting
+```
+
+### Meeting
+
+```bash
 uv run python -m internal_automation.main --flow meeting --input sample.json
-Digest
+```
+
+### Digest
+
+```bash
 uv run python -m internal_automation.main --flow digest --date 2026-04-11
-Review
+```
+
+### Review
 
 List pending review records:
 
+```bash
 uv run python -m internal_automation.main --flow review --action list-pending
+```
 
 List pending review records for meeting summaries:
 
+```bash
 uv run python -m internal_automation.main --flow review --target meeting --action list-pending
+```
 
 List pending review records for daily digests:
 
+```bash
 uv run python -m internal_automation.main --flow review --target digest --action list-pending
+```
 
 Update status for a saved triage record:
 
+```bash
 uv run python -m internal_automation.main --flow review --action update-status --record-id 1 --human-review-status auto_ok --delivery-status draft_sent
-Email workflow details
+```
+
+## Email workflow details
 
 The email workflow is designed to be practical rather than fully autonomous.
 
 Current behavior:
 
-retrieves unread messages using Gmail
-normalizes subject/body text
-applies deterministic mail rules before/after model output
-runs structured LLM triage
-forces human review for higher-risk cases
-computes calendar candidate slots when scheduling review is needed
-stores raw input, normalized input, AI output, and workflow status
+- retrieves unread messages using Gmail
+- normalizes subject/body text
+- applies deterministic mail rules before/after model output
+- runs structured LLM triage
+- forces human review for higher-risk cases
+- computes calendar candidate slots when scheduling review is needed
+- stores raw input, normalized input, AI output, and workflow status
 
 Examples of current safety behavior:
 
-dry-run does not create drafts
-obvious noise-like messages can suppress draft creation
-requested datetime stays at the front when scheduling candidates are built
-fallback candidate slots are normalized and prioritized for readability
-Calendar candidate slot behavior
+- dry-run does not create drafts
+- obvious noise-like messages can suppress draft creation
+- requested datetime stays at the front when scheduling candidates are built
+- fallback candidate slots are normalized and prioritized for readability
+
+## Calendar candidate slot behavior
 
 Current slot behavior is intentionally lightweight and practical:
 
-requested slot stays first when extracted
-fallback candidates are normalized to :00 / :30
-nearby candidates are preferred
-same-day candidates are preferred first
-next business day is preferred next
-weekend exclusion is lightweight and intentionally minimal
+- requested slot stays first when extracted
+- fallback candidates are normalized to :00 / :30
+- nearby candidates are preferred
+- same-day candidates are preferred first
+- next business day is preferred next
+- weekend exclusion is lightweight and intentionally minimal
 
 This is not a full scheduling engine. It is a practical reply-support mechanism for internal operations.
 
-Review workflow details
+## Review workflow details
 
 Saved reviewable records include workflow state fields such as:
 
-human_review_status
-delivery_status
+- human_review_status
+- delivery_status
 
 Canonical human_review_status values (current contract):
 - needs_review
@@ -158,32 +190,29 @@ Review target selection (current contract):
 - when `--target` is omitted, it defaults to `mail`.
 
 This keeps the implementation narrow and operationally useful while leaving richer approval/export workflows for future increments.
-Storage
+
+## Storage
 
 The project currently uses SQLite for local persistence.
 
 Primary tables:
 
-mail_triage_results
-meeting_summaries
-daily_digests
+- mail_triage_results
+- meeting_summaries
+- daily_digests
 
 Saved records include:
 
-raw input
-normalized input
-AI output
-created / updated timestamps
-human review status
-delivery status
-Quick start
-uv sync
-uv run pytest
+- raw input
+- normalized input
+- AI output
+- created / updated timestamps
+- human review status
+- delivery status
 
-Run email triage in dry-run mode:
+## Repository layout
 
-uv run python -m internal_automation.main --flow email --dry-run
-Repository layout
+```text
 .
 ├── docs/
 ├── examples/
@@ -196,55 +225,59 @@ Repository layout
 ├── README.md
 ├── pyproject.toml
 └── uv.lock
-Environment
+```
+
+## Environment
 
 Main environment variables are defined in .env.example, including:
 
-DATABASE_URL
-GOOGLE_CLIENT_SECRET_PATH
-GOOGLE_TOKEN_PATH
-GMAIL_USER_ID
-GMAIL_QUERY
-GCAL_CALENDAR_ID
-ANTHROPIC_API_KEY
-CREWAI_MODEL
-DEFAULT_TIMEZONE
-EMAIL_MAX_CANDIDATE_SLOTS
+- DATABASE_URL
+- GOOGLE_CLIENT_SECRET_PATH
+- GOOGLE_TOKEN_PATH
+- GMAIL_USER_ID
+- GMAIL_QUERY
+- GCAL_CALENDAR_ID
+- ANTHROPIC_API_KEY
+- CREWAI_MODEL
+- DEFAULT_TIMEZONE
+- EMAIL_MAX_CANDIDATE_SLOTS
 
 OAuth credentials and tokens are stored locally and are intentionally excluded from version control.
 
-Positioning
+## Positioning
 
 This repository is best understood as:
 
-a lightweight internal automation MVP
-a reviewable operations workflow tool
-a production-minded base for human-in-the-loop business automation
-a practical foundation for commercial internal ops tooling
+- a lightweight internal automation MVP
+- a reviewable operations workflow tool
+- a production-minded base for human-in-the-loop business automation
+- a practical foundation for commercial internal ops tooling
 
 It is intentionally not yet:
 
-a full autonomous agent platform
-a full scheduling platform
-a UI-first product
-a large-scale workflow orchestration system
-Commercial direction
+- a full autonomous agent platform
+- a full scheduling platform
+- a UI-first product
+- a large-scale workflow orchestration system
+
+## Commercial direction
 
 This project is suitable as a foundation for commercial internal tooling in areas such as:
 
-inbox operations
-scheduling assistance
-internal coordination workflows
-meeting follow-up automation
-human-reviewed AI operations systems
+- inbox operations
+- scheduling assistance
+- internal coordination workflows
+- meeting follow-up automation
+- human-reviewed AI operations systems
 
 The current implementation prioritizes:
 
-explicit state
-safe reviewability
-simple deployment
-narrow, reliable workflow steps
-License
+- explicit state
+- safe reviewability
+- simple deployment
+- narrow, reliable workflow steps
+
+## License
 
 This repository is source-available for personal study, research, and evaluation.
 Commercial use requires prior written permission and a separate paid license.
